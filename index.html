@@ -18,6 +18,8 @@
 @font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
+#gearList .gdel,[data-gear] .gdel{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);border-radius:10px}
+[data-gear] .gdel:active{background:var(--card-2);color:var(--crit)}
 #syncPill{position:fixed;z-index:60;bottom:calc(var(--nav-h) + var(--sab) + 12px);left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--card-2);color:var(--ink-2);font:500 12px/1.2 var(--font);border:1px solid var(--card-3);box-shadow:0 4px 16px rgba(0,0,0,.35);white-space:nowrap}
 #syncPill[hidden]{display:none}
 #loginBox{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
@@ -2337,19 +2339,21 @@ const gearStats = (c, g) => {
   return { spent, am, per, n, own: g.items.filter(x => x.own).length, total: g.items.length, mustLeft: g.items.filter(x => x.must && !x.own).length };
 };
 const gearSheet = () => liveSheet('Matériel', (body, foot) => {
-  const c = context(), g = E.clone(gearOf(c.cfg)), st = gearStats(c, g), f = ui.gf || 'all';
+  const c = context(), g = E.clone(gearOf(c.cfg)), st = gearStats(c, g), f = ui.gf || 'own';
+  const del = x => { const prev = E.clone(gearOf(Store.S.config)); if (!saveGear(gg => { gg.items = gg.items.filter(y => y.id !== x.id); })) return; toast(`${x.name} supprimé`, { icon: 'trash', ms: 6000, action: { label: 'Annuler', fn: () => Store.updateConfig(cc => { cc.gear = prev; }) } }); };
   const toggle = x => { const was = x.own; if (!saveGear(gg => { const y = gg.items.find(i => i.id === x.id); if (!y) return; y.own = !was; if (!was && !y.on) y.on = c.today; })) return; if (!was && !(x.price > 0)) toast(`${x.name} coché`, { icon: 'check', ms: 6000, action: { label: 'Ajouter le prix', fn: () => gearItem(x.id) } }); };
   add(body,
     h('div', { class: 'list' }, kv('Équipé', `${st.own} / ${st.total}`, { total: true, id: 'gOwn', sub: st.mustLeft ? `${E.pl(st.mustLeft, 'indispensable')} à avoir` : 'Tous les indispensables sont là' })),
     st.spent > 0 ? h('div', { class: 'card pad', id: 'gMoney' }, kv('Investi', E.eurc(st.spent))) : null,
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Afficher', id: 'gFilter', style: { margin: '14px 0 6px' } }, [['all', 'Tout'], ['need', 'À avoir'], ['own', 'Équipé']].map(([k, l]) => h('button', { type: 'button', id: 'gf-' + k, 'aria-pressed': String(f === k), onclick: () => { ui.gf = k; sheetLive && sheetLive(); } }, l))),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Afficher', id: 'gFilter', style: { margin: '14px 0 6px' } }, [['own', 'Équipé'], ['need', 'À avoir'], ['all', 'Tout']].map(([k, l]) => h('button', { type: 'button', id: 'gf-' + k, 'aria-pressed': String(f === k), onclick: () => { ui.gf = k; sheetLive && sheetLive(); } }, l))),
     Object.keys(GEAR_CATS).map(cat => {
-      const l = g.items.filter(x => x.cat === cat || (cat === 'autre' && !GEAR_CATS[x.cat])).filter(x => f === 'all' || (f === 'own' ? x.own : !x.own)); if (!l.length) return null;
+      const l = g.items.filter(x => x.cat === cat || (cat === 'autre' && !GEAR_CATS[x.cat])).filter(x => f === 'all' || (f === 'own' ? x.own : !x.own)).sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0)); if (!l.length) return null;
       const all = g.items.filter(x => x.cat === cat || (cat === 'autre' && !GEAR_CATS[x.cat]));
       return sec(GEAR_CATS[cat], side(`${all.filter(x => x.own).length} / ${all.length}`), h('div', { class: 'card', 'data-gcat': cat }, l.map(x => h('div', { class: 'row todo', 'data-gear': x.id },
         h('button', { type: 'button', class: 'box', role: 'checkbox', 'aria-checked': String(x.own), 'aria-label': `${x.name} : ${x.own ? 'je l’ai' : 'à avoir'}`, onclick: () => toggle(x) }, x.own ? icon('check', 16) : null),
         h('button', { type: 'button', class: 'row-m', onclick: () => gearItem(x.id) }, h('span', { class: 'row-t' }, h('b', null, x.name),
-          h('small', { class: !x.own && x.must ? 'gold' : null }, [!x.own && x.must ? 'Indispensable' : '', x.own && x.price > 0 ? E.eurc(x.price) : '', x.note || ''].filter(Boolean).join(' · ') || ' ')), icon('right', 16))))));
+          h('small', { class: !x.own && x.must ? 'gold' : null }, [!x.own && x.must ? 'Indispensable' : '', x.own && x.price > 0 ? E.eurc(x.price) : '', x.note || ''].filter(Boolean).join(' · ') || ' ')), icon('edit', 16)),
+        h('button', { type: 'button', class: 'gdel', 'aria-label': `Supprimer ${x.name}`, onclick: () => del(x) }, icon('trash', 17))))));
     }));
   add(foot, h('button', { class: 'btn primary', type: 'button', id: 'gAdd', onclick: () => gearItem(null) }, icon('plus', 18), 'Ajouter un article'));
 });
@@ -2368,7 +2372,7 @@ const gearItem = id => {
       h('div', { class: 'field' }, switchBtn('giOwn', 'Je l’ai', d.own, v => { d.own = v; markDirty(); zBuy.hidden = !v; if (v && !d.on) { d.on = c.today; fOn.value = d.on; } })), zBuy,
       h('div', { class: 'field' }, h('label', { for: 'giNote' }, 'Note'), inp('giNote', 'note', { maxlength: 140, placeholder: 'Facultatif' })),
       h('div', { class: 'field' }, h('label', { for: 'giUrl' }, 'Lien'), inp('giUrl', 'url', { type: 'url', maxlength: 300, placeholder: 'https://…' }), d.url && /^https?:\/\//i.test(d.url) ? h('a', { class: 'link', id: 'giOpen', href: d.url, target: '_blank', rel: 'noopener', style: { display: 'inline-block', marginTop: '8px' } }, 'Ouvrir le lien') : null),
-      orig ? h('button', { class: 'btn block danger', type: 'button', id: 'giDel', style: { marginTop: '10px' }, onclick: () => { const prev = E.clone(gearOf(Store.S.config)); if (!saveGear(gg => { gg.items = gg.items.filter(x => x.id !== id); })) return; gearSheet(); toast('Article retiré', { icon: 'trash', ms: 6000, action: { label: 'Annuler', fn: () => Store.updateConfig(cc => { cc.gear = prev; }) } }); } }, 'Retirer de la liste') : null);
+      orig ? h('button', { class: 'btn block danger', type: 'button', id: 'giDel', style: { marginTop: '10px' }, onclick: () => { const prev = E.clone(gearOf(Store.S.config)); if (!saveGear(gg => { gg.items = gg.items.filter(x => x.id !== id); })) return; gearSheet(); toast('Article retiré', { icon: 'trash', ms: 6000, action: { label: 'Annuler', fn: () => Store.updateConfig(cc => { cc.gear = prev; }) } }); } }, 'Supprimer') : null);
     add(foot, h('button', { class: 'btn primary', type: 'button', id: 'giSave', onclick: () => {
       const name = String(d.name || '').trim().slice(0, 60); if (setErr(eName, fName, name ? '' : 'Donne-lui un nom.')) { fName.focus(); return; }
       const pr = String(d.price).trim() === '' ? 0 : calc(d.price); if (setErr(ePrice, $('#giPrice'), Number.isFinite(pr) && pr >= 0 ? '' : 'Prix illisible.')) return;
