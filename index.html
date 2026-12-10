@@ -1698,7 +1698,9 @@ const hasCp = p => /\b\d{5}\b/.test(String(p || ''));
 const geoOk = m => !!(m && m.geo && Number.isFinite(m.geo.lat) && Number.isFinite(m.geo.lon));
 const navUrl = (m, set) => {
   const k = navKey(set), q = typeof m === 'string' ? m : m.place || m.spot || '', g = typeof m === 'object' && geoOk(m) ? m.geo : null, dest = g ? `${g.lat},${g.lon}` : encodeURIComponent(q);
-  if (k === 'waze') return g ? `https://waze.com/ul?ll=${dest}&navigate=yes` : `https://waze.com/ul?q=${dest}&navigate=yes`;
+  const num = /^\s*\d+/.test(q);
+  if (k === 'waze') return num || !g ? `https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes` : `https://waze.com/ul?ll=${dest}&navigate=yes`;
+  if (num) return NAV[k].web(encodeURIComponent(q));
   return NAV[k].web(dest);
 };
 const addrSuggest = (input, onPick) => {
@@ -1707,9 +1709,9 @@ const addrSuggest = (input, onPick) => {
     const my = ++seq; if (q.length < 4 || navigator.onLine === false) { box.hidden = true; return; }
     try {
       const r = await fetch(`${GEO_URL}?q=${encodeURIComponent(q)}&autocomplete=1&limit=5`), j = await r.json(); if (my !== seq) return;
-      const fs = (j.features || []).filter(f => f && f.properties && f.properties.label && f.geometry);
+      const fs = (j.features || []).filter(f => f && f.properties && f.properties.label && f.geometry).sort((a, b) => (b.properties.type === 'housenumber') - (a.properties.type === 'housenumber'));
       box.replaceChildren(...fs.map(f => { const pp = f.properties, [lon, lat] = f.geometry.coordinates;
-        return h('button', { type: 'button', class: 'addr-opt', onpointerdown: e => e.preventDefault(), onclick: () => { box.hidden = true; onPick({ label: String(pp.label).slice(0, 120), lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 }); } },
+        return h('button', { type: 'button', class: 'addr-opt', onpointerdown: e => e.preventDefault(), onclick: () => { box.hidden = true; onPick({ hn: pp.type === 'housenumber', label: String(pp.label).slice(0, 120), lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 }); } },
           icon('pin', 16), h('span', null, h('b', null, pp.name || pp.label), h('small', null, [pp.postcode, pp.city].filter(Boolean).join(' ')))); }));
       box.hidden = !fs.length;
     } catch (e) { box.hidden = true; }
@@ -2045,7 +2047,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       m.noDay ? null : h('div', { class: 'mv-r' }, icon('calendar', 20), h('div', null, h('b', null, end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
         h('small', null, hrs ? (per > 0 ? `${hrs} · ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : 'Horaires à préciser'))),
       m.noDay ? null : h('div', { class: 'mv-r' }, icon('pin', 20), h('div', null, m.spot || m.place ? h('b', null, m.spot || m.place) : null, m.spot && m.place ? h('small', null, m.place) : null,
-        !m.place ? h('button', { type: 'button', class: 'mv-fix', id: 'vAddAddr', onclick: edit }, 'Ajouter l’adresse') : !geoOk(m) ? h('button', { type: 'button', class: 'mv-fix', id: 'vFixAddr', onclick: edit }, hasCp(m.place) ? 'Vérifier l’adresse' : 'Compléter l’adresse (code postal)') : null),
+        !m.place ? h('button', { type: 'button', class: 'mv-fix', id: 'vAddAddr', onclick: edit }, 'Ajouter l’adresse') : !geoOk(m) ? h('button', { type: 'button', class: 'mv-fix', id: 'vFixAddr', onclick: edit }, hasCp(m.place) ? 'Vérifier l’adresse' : 'Compléter l’adresse (code postal)') : !/^\s*\d+/.test(m.place) ? h('button', { type: 'button', class: 'mv-fix', id: 'vFixNum', onclick: edit }, 'Ajouter le numéro de rue') : null),
         m.place ? navLink(m, c.set) : null),
       m.contact || m.phone ? h('div', { class: 'mv-r' }, icon('user', 20), h('div', null, h('b', null, m.contact || m.phone), m.contact && m.phone ? h('small', null, m.phone) : null), telLink(m)) : null,
       m.desc ? h('div', { class: 'mv-r mv-top' }, icon('info', 20), h('div', null, h('p', { class: 'mv-desc' }, m.desc))) : null),
@@ -2773,7 +2775,7 @@ const missionSheet = init => {
     const fAmount = h('input', { class: 'input', id: 'mAmount', inputmode: 'decimal', autocomplete: 'off', maxlength: 12, placeholder: '', value: d.amount }), hAmount = h('div', { class: 'hint', id: 'mAmountHint' }), eAmount = h('div', { class: 'err', hidden: true });
     const fPlace = h('input', { class: 'input', id: 'mPlace', autocomplete: 'off', maxlength: 120, placeholder: 'Tape le début : 12 rue…', value: d.place, oninput: e => { d.place = e.target.value; d.geo = null; placeTouched = true; addrHint(); } });
     const hAddr = h('div', { class: 'hint', id: 'mAddrHint' }), eAddr = h('div', { class: 'err', hidden: true });
-    const addrHint = () => { const pl = d.place.trim(); hAddr.className = 'hint' + (pl && !d.geo ? ' gold' : pl ? ' good' : ''); hAddr.textContent = !pl ? 'Choisis dans la liste : code postal et GPS sont ajoutés pour Waze' : d.geo ? '✓ Adresse vérifiée, guidage précis' : hasCp(pl) ? 'Choisis l’adresse dans la liste pour un guidage précis' : 'Il manque le code postal : choisis l’adresse dans la liste'; if (d.geo || !pl) setErr(eAddr, null, ''); };
+    const addrHint = () => { const pl = d.place.trim(); hAddr.className = 'hint' + (pl && (!d.geo || !/^\s*\d+/.test(pl)) ? ' gold' : pl ? ' good' : ''); hAddr.textContent = !pl ? 'Tape le numéro et la rue, puis choisis dans la liste' : d.geo && !/^\s*\d+/.test(pl) ? 'Adresse vérifiée, mais sans numéro : ajoute-le pour arriver pile devant' : d.geo ? '✓ Adresse vérifiée, guidage précis' : hasCp(pl) ? 'Choisis l’adresse dans la liste pour un guidage précis' : 'Il manque le code postal : choisis l’adresse dans la liste'; if (d.geo || !pl) setErr(eAddr, null, ''); };
     const zAddr = addrSuggest(fPlace, a => { d.place = a.label; d.geo = { lat: a.lat, lon: a.lon }; fPlace.value = a.label; placeTouched = true; markDirty(); addrHint(); });
     const fSpot = h('input', { class: 'input', id: 'mSpot', autocomplete: 'off', maxlength: 60, placeholder: 'Ex. Monoprix Jean Jaurès', value: d.spot, oninput: e => { d.spot = e.target.value; } });
     const fDesc = h('textarea', { class: 'input', id: 'mDesc', maxlength: 400, rows: 2, placeholder: 'Facultatif', value: d.desc, oninput: e => { d.desc = e.target.value; } });
