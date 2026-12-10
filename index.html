@@ -2552,20 +2552,6 @@ const lookSheet = () => openSheet('Apparence', body => {
   draw();
 });
 
-/* ---------- Agenda pour Waze : un agenda en ligne rempli avec les missions (arrivée 15 min avant), que Waze lit pour dire quand partir ---------- */
-const agendaSheet = () => openSheet('Agenda pour Waze', async (body, foot) => {
-  const zLink = h('div', { class: 'card pad', id: 'agLink' }, h('p', { class: 'muted', style: { margin: 0 } }, 'Récupération du lien…'));
-  add(body, h('p', { class: 'muted', style: { margin: '0 0 14px' } }, 'Chaque mission devient un rendez-vous 15 min avant son début, avec l’adresse complète. Waze te prévient quand partir, selon le trafic.'),
-    zLink,
-    sec('Une seule fois', null, h('div', { class: 'card pad steps' },
-      h('p', null, h('b', null, '1. '), 'Copie le lien ci-dessus.'),
-      h('p', null, h('b', null, '2. '), 'Installe l’appli ICSx⁵ (Play Store), touche +, colle le lien, et règle la synchro toutes les 15 min.'),
-      h('p', null, h('b', null, '3. '), 'Dans Waze : menu, Planifier un trajet, Connecter l’agenda, et coche l’agenda « Cockpit ».'),
-      h('p', null, h('b', null, '4. '), 'Dans les réglages de Waze, active « Rappel de l’heure de départ ».'))));
-  const url = window.cockpitSync && (await window.cockpitSync.feedUrl());
-  zLink.replaceChildren(url ? h('div', null, h('p', { class: 'aglink', id: 'agUrl' }, url), h('button', { class: 'btn primary block', type: 'button', id: 'agCopy', onclick: () => copyText(url, 'Lien copié') }, icon('copy', 17), 'Copier le lien'))
-    : h('p', { class: 'muted', style: { margin: 0 } }, 'Connecte-toi avec du réseau pour obtenir le lien.'));
-});
 /* ---------- Confidentialité : masquer les montants, code à l'ouverture, empreinte ---------- */
 const pinSheet = async change => { closeSheet(); const ok = await window.cockpitLock.choose(); if (ok) toast(change ? 'Code changé' : 'Code activé : il sera demandé à l’ouverture', { icon: 'lock' }); privacySheet(); };
 const privacySheet = () => openSheet('Confidentialité', async (body, foot) => {
@@ -2589,7 +2575,6 @@ const viewPlus = c => {
       rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
       rowBtn('saveOpen', 'wallet', 'Épargne', () => go('epargne'), null, eur(t.aside)),
       rowBtn('openGear', 'tool', 'Matériel', gearSheet, null, (gs => `${gs.own} / ${gs.total}`)(gearStats(c, E.clone(gearOf(c.cfg))))),
-      rowBtn('openAgenda', 'calendar', 'Agenda pour Waze', agendaSheet),
       rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : '')),
     sec('Réglages', null, card('setList',
       rowBtn('setGoal', 'target', 'Objectif mensuel', goalSheet, null, c.goal > 0 ? eur(c.goal) : 'Aucun'),
