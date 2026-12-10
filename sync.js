@@ -5,6 +5,7 @@
   'use strict';
   const SB_URL = 'https://hkahfbqhojydxdfdrfqt.supabase.co';
   const SB_KEY = 'sb_publishable_1GZCy0e_2AlEIgGVy3k12Q_C9kkmgT0';
+  const GOOGLE = false;   // passe à true une fois le fournisseur Google activé dans Supabase
   const HOME = location.origin + location.pathname.replace(/index\.html$/, '');
 
   const sb = window.supabase.createClient(SB_URL, SB_KEY, {
@@ -154,17 +155,16 @@
         <div class="lb-dial" aria-hidden="true"></div>
         <h1>Mon cockpit</h1>
         <p class="lb-sub">Connecte-toi une fois. Ensuite l'appli marche aussi sans réseau.</p>
-        <button type="button" class="lb-google" id="lbGoogle">Continuer avec Google</button>
-        <div class="lb-or">ou</div>
+        ${GOOGLE ? '<button type="button" class="lb-google" id="lbGoogle">Continuer avec Google</button><div class="lb-or">ou</div>' : ''}
         <form id="lbMail"><input type="email" id="lbEmail" autocomplete="email" placeholder="Ton e-mail" required>
-        <button type="submit" class="lb-mail">Recevoir un lien de connexion</button></form>
+        <button type="submit" class="lb-mail lb-main">Recevoir un lien de connexion</button></form>
         <p class="lb-msg" id="lbMsg" role="status"></p>
         ${syncedAt ? '<button type="button" class="lb-close" id="lbClose">Plus tard</button>' : ''}
       </div>`;
     document.body.appendChild(loginBox);
     const msg = t => { loginBox.querySelector('#lbMsg').textContent = t; };
     loginBox.querySelector('#lbEmail').value = owner || '';
-    loginBox.querySelector('#lbGoogle').onclick = async () => {
+    if (GOOGLE) loginBox.querySelector('#lbGoogle').onclick = async () => {
       if (navigator.onLine === false) return msg('Pas de réseau : réessaie une fois connecté.');
       const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: HOME } });
       if (error) msg('Connexion Google indisponible pour le moment. Utilise le lien par e-mail.');
