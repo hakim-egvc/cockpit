@@ -1,6 +1,6 @@
 /* Garde l'appli sur le téléphone pour l'ouvrir sans réseau.
    Réseau d'abord (pour toujours avoir la dernière version), copie locale si le réseau ne répond pas en 3 s. */
-const VERSION = 'cockpit-2026-12-10-13';
+const VERSION = 'cockpit-2026-12-10-14';
 const ASSETS = ['./', './index.html', './sync.js', './lock.js', './supabase.js', './manifest.webmanifest', './icon-192-v2.png', './icon-512-v2.png', './apple-touch-icon-v2.png', './icon-maskable-512-v2.png', './favicon.png', './logo.svg',
   './fonts/inter-latin-400-normal.woff2', './fonts/inter-latin-500-normal.woff2', './fonts/inter-latin-600-normal.woff2'];
 

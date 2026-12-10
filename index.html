@@ -2567,28 +2567,19 @@ const agendaSheet = () => openSheet('Agenda pour Waze', async (body, foot) => {
     : h('p', { class: 'muted', style: { margin: 0 } }, 'Connecte-toi avec du réseau pour obtenir le lien.'));
 });
 /* ---------- Confidentialité : masquer les montants, code à l'ouverture, empreinte ---------- */
-const pinSheet = change => openSheet(change ? 'Changer le code' : 'Créer un code', (body, foot) => {
-  const L = window.cockpitLock, f1 = h('input', { class: 'input pin', id: 'pin1', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, placeholder: '••••' }), f2 = h('input', { class: 'input pin', id: 'pin2', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, placeholder: '••••' }), e = h('div', { class: 'err', hidden: true });
-  add(body, h('div', { class: 'field' }, h('label', { for: 'pin1' }, 'Nouveau code (4 chiffres)'), f1), h('div', { class: 'field' }, h('label', { for: 'pin2' }, 'Confirme le code'), f2, e));
-  add(foot, h('button', { class: 'btn primary', type: 'button', id: 'pinSave', onclick: async () => {
-    const a = f1.value.trim(), b = f2.value.trim();
-    if (setErr(e, f1, /^\d{4}$/.test(a) ? '' : 'Le code fait 4 chiffres.')) return;
-    if (setErr(e, f2, a === b ? '' : 'Les deux codes ne sont pas pareils.')) return;
-    await L.setPin(a); closeSheet(); toast('Code enregistré : il sera demandé à l’ouverture', { icon: 'lock' }); privacySheet();
-  } }, icon('check', 17), 'Enregistrer'));
-  setTimeout(() => f1.focus(), 50);
-});
+const pinSheet = async change => { closeSheet(); const ok = await window.cockpitLock.choose(); if (ok) toast(change ? 'Code changé' : 'Code activé : il sera demandé à l’ouverture', { icon: 'lock' }); privacySheet(); };
 const privacySheet = () => openSheet('Confidentialité', async (body, foot) => {
   const L = window.cockpitLock, has = L.hasPin(), bioOk = has && (await L.bioAvailable()), after = L.lockAfter();
-  const zAfter = h('div', { class: 'seg', role: 'group', 'aria-label': 'Verrouiller après', id: 'lockAfter' }, [[0, 'Tout de suite'], [30, '30 s'], [300, '5 min']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(after === v), onclick: e => { L.setLockAfter(v); zAfter.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, l)));
+  const zAfter = h('div', { class: 'seg', role: 'group', 'aria-label': 'Verrouiller après', id: 'lockAfter' }, [[0, 'Tout de suite'], [30, '30 s'], [300, '5 min']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(after === v), onclick: e => { L.setLockAfter(v); zAfter.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); sheetDirty = false; } }, l)));
   add(body,
-    h('div', { class: 'field' }, switchBtn('pvHide', 'Masquer les montants', prefs.get('hideMoney') === '1', v => { prefs.set('hideMoney', v ? '1' : '0'); globalThis.__hm = v; render(); })),
+    h('div', { class: 'field' }, switchBtn('pvHide', 'Masquer les montants', prefs.get('hideMoney') === '1', v => { prefs.set('hideMoney', v ? '1' : '0'); globalThis.__hm = v; render(); setTimeout(() => { sheetDirty = false; }, 0); })),
     sec('Code à l’ouverture', null, h('div', { class: 'card', id: 'pvPin' },
       has ? rowBtn('pvChange', 'lock', 'Changer le code', () => pinSheet(true)) : rowBtn('pvCreate', 'lock', 'Créer un code à 4 chiffres', () => pinSheet(false)),
       has ? rowBtn('pvRemove', 'trash', 'Supprimer le code', async () => { if (!(await confirmBox({ title: 'Supprimer le code ?', body: 'L’appli s’ouvrira sans code.', ok: 'Supprimer', danger: true }))) return; L.clearPin(); privacySheet(); toast('Code supprimé', { icon: 'info' }); }) : null)),
-    bioOk ? h('div', { class: 'field', style: { marginTop: '14px' } }, switchBtn('pvBio', 'Déverrouiller avec l’empreinte ou le visage', L.bioOn(), async v => { if (v) { try { await L.enableBio(); toast('Empreinte activée', { icon: 'check' }); } catch (e) { toast('Empreinte non activée', { bad: true }); privacySheet(); } } else L.disableBio(); })) : null,
+    bioOk ? h('div', { class: 'field', style: { marginTop: '14px' } }, switchBtn('pvBio', 'Déverrouiller avec l’empreinte ou le visage', L.bioOn(), async v => { setTimeout(() => { sheetDirty = false; }, 0); if (v) { try { await L.enableBio(); toast('Empreinte activée', { icon: 'check' }); } catch (e) { toast('Empreinte non activée', { bad: true }); privacySheet(); } } else L.disableBio(); })) : null,
     has ? h('div', { class: 'field' }, h('span', { class: 'label' }, 'Reverrouiller après'), zAfter) : null,
     sec('Compte', null, h('div', { class: 'card' }, rowBtn('pvOut', 'x', 'Se déconnecter', async () => { if (!(await confirmBox({ title: 'Se déconnecter ?', body: 'Tes données restent en ligne. Il faudra te reconnecter avec ton e-mail.', ok: 'Se déconnecter', danger: true }))) return; window.cockpitSync && window.cockpitSync.signOut(); }))));
+  add(foot, h('button', { class: 'btn primary', type: 'button', id: 'pvDone', onclick: () => { sheetDirty = false; closeSheet(); } }, icon('check', 17), 'Terminé'));
 });
 const viewPlus = c => {
   const t = E.wealthTotals(c.s.wealth || {}), y = c.today.slice(0, 4), due = x => x.state === 'due', left = sum(urOf(c).filter(due), r => r.rest) + sum(lateRows(c).filter(due), r => r.rest), saved = prefs.get('backupAt', '');   // l'URSSAF échue (mois passés, rattrapage), pas encore payée
