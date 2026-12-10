@@ -9,7 +9,7 @@
   const HOME = location.origin + location.pathname.replace(/index\.html$/, '');
 
   const sb = window.supabase.createClient(SB_URL, SB_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'cockpit.auth' },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'cockpit.auth' },
   });
 
   /* ---------- copie locale ---------- */
@@ -158,8 +158,6 @@
         ${GOOGLE ? '<button type="button" class="lb-google" id="lbGoogle">Continuer avec Google</button><div class="lb-or">ou</div>' : ''}
         <form id="lbMail"><input type="email" id="lbEmail" autocomplete="email" placeholder="Ton e-mail" required>
         <button type="submit" class="lb-mail lb-main">Recevoir un lien de connexion</button></form>
-        <form id="lbCode" hidden><input type="text" id="lbCodeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code reçu par e-mail">
-        <button type="submit" class="lb-mail lb-main">Valider le code</button></form>
         <p class="lb-msg" id="lbMsg" role="status"></p>
         ${syncedAt ? '<button type="button" class="lb-close" id="lbClose">Plus tard</button>' : ''}
       </div>`;
@@ -177,17 +175,7 @@
       const email = loginBox.querySelector('#lbEmail').value.trim();
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: HOME, shouldCreateUser: true } });
       if (error) return msg('Envoi impossible. Réessaie dans une minute.');
-      sentTo = email; loginBox.querySelector('#lbMail').hidden = true; loginBox.querySelector('#lbCode').hidden = false;
-      loginBox.querySelector('#lbCodeIn').focus();
-      msg('E-mail envoyé. Tape le code ici, ou ouvre le lien.');
-    };
-    let sentTo = '';
-    loginBox.querySelector('#lbCode').onsubmit = async e => {
-      e.preventDefault();
-      const token = loginBox.querySelector('#lbCodeIn').value.replace(/\s/g, '');
-      const { data, error } = await sb.auth.verifyOtp({ email: sentTo, token, type: 'email' });
-      if (error) return msg('Code incorrect ou expiré.');
-      onSession(data.session);
+      msg('Lien envoyé. Ouvre-le sur ce téléphone.');
     };
     const close = loginBox.querySelector('#lbClose'); if (close) close.onclick = () => { loginBox.hidden = true; };
   };
