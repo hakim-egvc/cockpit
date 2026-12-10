@@ -18,9 +18,39 @@
 @font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
-:root[data-hide="1"] #main :is(.num,.hs b,.hchip,.row-r b,.fold-h>b,.kv>b){filter:blur(9px);user-select:none;transition:filter .2s}
-:root[data-hide="1"] #main .num{pointer-events:none}
-#eyeBtn{color:var(--ink-2)}
+#eyeBtn{color:var(--ink-2);margin-right:-12px}
+.mv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 16px}
+.mv-who{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:600;padding-top:4px;min-width:0}
+.mv-amt{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none}
+.mv-amt b{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.chip{display:inline-block;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:500;background:var(--card-3);color:var(--ink-2)}
+.chip.gold{background:var(--gold-soft);color:var(--gold-text)}.chip.good{background:rgba(121,199,157,.14);color:var(--good)}.chip.bad{background:rgba(239,131,119,.14);color:var(--crit)}
+.sheet .card.mv-info{padding:2px 0}
+.mv-r{display:flex;align-items:center;gap:14px;padding:14px 16px}
+.mv-r.mv-top{align-items:flex-start}
+.mv-r+.mv-r{border-top:1px solid var(--card-3)}
+.mv-r>svg{flex:none;color:var(--gold-text)}
+.mv-r>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.mv-r b{font-weight:500;font-size:16px;line-height:1.3}
+.mv-r small{color:var(--ink-2);font-size:14px;line-height:1.35}
+.mv-desc{margin:0;white-space:pre-line;font-size:15px;line-height:1.5}
+.mv-fix{align-self:flex-start;color:var(--gold-text);font-size:14px;font-weight:500;padding:4px 0}
+.mv-r .btn.sm{flex:none;background:var(--gold);color:var(--gold-ink)}
+.addr-list{margin-top:6px;border-radius:12px;background:var(--card-2);border:1px solid var(--card-3);overflow:hidden}
+.addr-list[hidden]{display:none}
+.addr-opt{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;text-align:left}
+.addr-opt+.addr-opt{border-top:1px solid var(--card-3)}
+.addr-opt>svg{color:var(--gold-text);flex:none}
+.addr-opt span{display:flex;flex-direction:column;min-width:0}
+.addr-opt small{color:var(--ink-2)}
+.hint.good{color:var(--good)}.hint.gold{color:var(--gold-text)}
+.splash{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px}
+.splash .lg{width:92px;height:55px;background:url(logo.svg) center/contain no-repeat;animation:spl 1.6s ease-in-out infinite}
+.splash .bar{width:120px;height:3px;border-radius:3px;background:var(--card-2);overflow:hidden;position:relative}
+.splash .bar::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:var(--gold);animation:splb 1.2s ease-in-out infinite}
+.splash p{margin:0;color:var(--ink-3);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+@keyframes spl{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1)}}
+@keyframes splb{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 .swp{position:relative;overflow:hidden}
 .swp-a{position:absolute;top:0;right:0;bottom:0;display:flex}
 .swp-b{width:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font:500 12px/1 var(--font);color:var(--ink);background:var(--card-3);text-align:center}
@@ -456,7 +486,7 @@ dialog .toasts{position:static;padding:6px 16px}
   </header>
   <div id="banner"></div>
   <main id="main" tabindex="-1">
-    <div class="skel"><h1>Cockpit</h1><p>Chargement…</p><i style="width:80%"></i><i style="width:55%"></i></div>
+    <div class="splash"><div class="lg"></div><div class="bar"></div></div>
   </main>
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
     <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
@@ -835,6 +865,7 @@ const E = (() => {
     if (m.payAuto === false && !m.payDate) m.payAuto = true;
     if ('invoicedOn' in m && !(m.invoiced && isDate(m.invoicedOn))) delete m.invoicedOn;
     for (const k of ['start', 'end']) if (k in m && !isTime(m[k])) delete m[k];
+    if (m.geo) { const la = num(m.geo.lat), lo = num(m.geo.lon); if (m.place && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo)) m.geo = { lat: la, lon: lo }; else delete m.geo; }
     for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
     /* fin de mission validée : le prévu (montant, heures) reste gardé, le montant devient le réel */
     if (m.closed === true && m.plan && typeof m.plan === 'object') { const ps = m.plan.start, pe = m.plan.end; m.plan = { amount: Math.max(0, Math.min(MAXN, num(m.plan.amount))), hours: Math.max(0, Math.min(744, num(m.plan.hours))) }; if (isTime(ps)) m.plan.start = ps; if (isTime(pe)) m.plan.end = pe; for (const k of ['realStart', 'realEnd']) if (k in m && !isTime(m[k])) delete m[k]; m.realH = Math.max(0, Math.min(744, num(m.realH))); m.hRate = Math.max(0, Math.min(MAXN, num(m.hRate))); if (!isDate(m.closedOn)) delete m.closedOn; }
@@ -1116,6 +1147,9 @@ const h = (tag, props, ...kids) => {
 };
 const add = (el, ...kids) => { for (const k of kids.flat(Infinity)) { if (k == null || k === false || k === '') continue; el.append(k.nodeType ? k : document.createTextNode(fr(k))); } return el; };
 const ICONS = {
+  pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
+  phone: '<path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 5.3 5.3l1.4-2.2 4.3 1.7V18a2 2 0 0 1-2 2A14 14 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
   eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M4 4l16 16M9.900 5.700A9.600 9.600 0 0 1 12 5.500C18 5.500 21.500 12 21.500 12a17 17 0 0 1-3.100 3.900M6.300 7.400C3.900 9.200 2.500 12 2.500 12S6 18.500 12 18.500c1.700 0 3.200-.5 4.500-1.200M9.900 9.900a3 3 0 0 0 4.200 4.200"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -1425,7 +1459,7 @@ const periodSheet = () => openSheet('Période', (body, foot) => {
 });
 /* le chiffre de l'écran : une étiquette, le montant, une ligne de légende */
 /* le chiffre d'un écran. Avec « go », il se touche (lui ou son libellé) pour ouvrir son détail. */
-const hero = (o, ...kids) => { const n = h(o.go ? 'button' : 'div', { class: 'num', id: o.id, type: o.go ? 'button' : null, onclick: o.go || null }); countUp(n, o.id + (o.key || ''), o.value, eur); return h('section', { class: 'hero' }, h('div', { class: 'hl' }, o.go ? h('button', { class: 'hl-go', type: 'button', id: o.id + 'Go', onclick: o.go }, h('span', null, o.label), icon('right', 14)) : h('span', null, o.label), o.side || null), n, o.sub || null, kids); };
+const hero = (o, ...kids) => { const n = h(o.go ? 'button' : 'div', { class: 'num', id: o.id, type: o.go ? 'button' : null, onclick: o.go || null }); if (prefs.get('hideMoney') === '1') n.textContent = '***\u00a0€'; else countUp(n, o.id + (o.key || ''), o.value, eur); return h('section', { class: 'hero' }, h('div', { class: 'hl' }, o.go ? h('button', { class: 'hl-go', type: 'button', id: o.id + 'Go', onclick: o.go }, h('span', null, o.label), icon('right', 14)) : h('span', null, o.label), o.side || null), n, o.sub || null, kids); };
 /* sous le chiffre : une ou deux paires libellé, montant */
 const legend = (id, a, b) => h('p', { class: 'hs', id }, [a, b].filter(Boolean).map(([l, v]) => h('span', null, l + ' ', h('b', null, v))));
 const split = M => (M.rev >= 0.5 ? legend('split', ['Reçu', eur(M.got)], M.rev - M.got >= 0.5 ? ['Attendu', eur(M.rev - M.got)] : null) : null);
@@ -1462,7 +1496,7 @@ const paint = () => {
   const phase = Store.phase(), main = $('#main'), ready = phase === 'ready', m = Store.meta;
   $('#tabs').hidden = !ready; $('#addBtn').hidden = !ready || ['plus', 'stats'].includes(ui.view);
   $('#pageTitle').textContent = ready ? TITLES[ui.view] : 'Cockpit';
-  { const hid = prefs.get('hideMoney') === '1', eb = $('#eyeBtn'), onHome = ready && ui.view === 'accueil'; eb.hidden = !onHome; document.documentElement.dataset.hide = onHome && hid ? '1' : '';
+  { const hid = prefs.get('hideMoney') === '1', eb = $('#eyeBtn'), onHome = ready; eb.hidden = !onHome;
     eb.replaceChildren(icon(hid ? 'eyeoff' : 'eye', 20)); eb.setAttribute('aria-label', hid ? 'Afficher les montants' : 'Masquer les montants'); eb.setAttribute('aria-pressed', String(hid));
     eb.onclick = () => { prefs.set('hideMoney', hid ? '0' : '1'); render(); }; }
   const bk = $('#back'); bk.hidden = !(ready && SUB.includes(ui.view)); bk.setAttribute('href', '#' + (SUB.includes(ui.prev) ? 'plus' : ui.prev || 'plus'));
@@ -1495,7 +1529,8 @@ const gate = phase => {
   if (phase === 'setup') return box('Bienvenue', 'Ajoute un donneur d’ordre, puis tes missions.', 'Démarrer', e => { e.currentTarget.disabled = true; Store.setup(); }, 'startBtn');
   if (phase === 'nodb') return box('Données inaccessibles ici', 'Ouvre la page avec ton compte.', 'Voir la démo', () => Store.startDemo(demoData()), 'demoBtn');
   if (phase === 'error') return box('Connexion impossible', 'Tes chiffres ne sont pas perdus.', 'Réessayer', () => Store.retry());
-  return box('Cockpit', 'Chargement…', Store.meta.slow ? 'Réessayer' : null, () => Store.retry());
+  if (!Store.meta.slow) return h('div', { class: 'splash' }, h('div', { class: 'lg' }), h('div', { class: 'bar' }));
+  return box('Cockpit', 'Connexion lente…', 'Réessayer', () => Store.retry());
 };
 const demoData = () => {
   const t = E.today(), d = E.defaults(t), mk = (i, clientId, off, days, amount) => ({ id: 'demo' + i, clientId, date: E.addDays(t, off), days, amount, label: '', payAuto: true, payDate: '', invoiced: off < -20, paid: false, paidOn: '' });
@@ -1641,9 +1676,35 @@ const ifStill = fn => {
   window.addEventListener('blur', out); window.addEventListener('pagehide', out); document.addEventListener('visibilitychange', vis);
   setTimeout(() => { window.removeEventListener('blur', out); window.removeEventListener('pagehide', out); document.removeEventListener('visibilitychange', vis); if (!left && !document.hidden) fn(); }, 1500);
 };
+/* adresses : la Base Adresse Nationale (gratuite, sans clé) propose l'adresse complète avec code postal et coordonnées GPS */
+const GEO_URL = 'https://data.geopf.fr/geocodage/search';
+const hasCp = p => /\b\d{5}\b/.test(String(p || ''));
+const geoOk = m => !!(m && m.geo && Number.isFinite(m.geo.lat) && Number.isFinite(m.geo.lon));
+const navUrl = (m, set) => {
+  const k = navKey(set), q = typeof m === 'string' ? m : m.place || m.spot || '', g = typeof m === 'object' && geoOk(m) ? m.geo : null, dest = g ? `${g.lat},${g.lon}` : encodeURIComponent(q);
+  if (k === 'waze') return g ? `https://waze.com/ul?ll=${dest}&navigate=yes` : `https://waze.com/ul?q=${dest}&navigate=yes`;
+  return NAV[k].web(dest);
+};
+const addrSuggest = (input, onPick) => {
+  const box = h('div', { class: 'addr-list', hidden: true }); let t = null, seq = 0;
+  const run = async q => {
+    const my = ++seq; if (q.length < 4 || navigator.onLine === false) { box.hidden = true; return; }
+    try {
+      const r = await fetch(`${GEO_URL}?q=${encodeURIComponent(q)}&autocomplete=1&limit=5`), j = await r.json(); if (my !== seq) return;
+      const fs = (j.features || []).filter(f => f && f.properties && f.properties.label && f.geometry);
+      box.replaceChildren(...fs.map(f => { const pp = f.properties, [lon, lat] = f.geometry.coordinates;
+        return h('button', { type: 'button', class: 'addr-opt', onpointerdown: e => e.preventDefault(), onclick: () => { box.hidden = true; onPick({ label: String(pp.label).slice(0, 120), lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 }); } },
+          icon('pin', 16), h('span', null, h('b', null, pp.name || pp.label), h('small', null, [pp.postcode, pp.city].filter(Boolean).join(' ')))); }));
+      box.hidden = !fs.length;
+    } catch (e) { box.hidden = true; }
+  };
+  input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 250); });
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
+  return box;
+};
 const navLink = (place, set) => {
   const k = navKey(set), n = NAV[k];
-  return h('a', { class: 'btn sm', href: n.web(encodeURIComponent(place)), target: '_blank', rel: 'noopener', 'data-nav': k, 'aria-label': `Itinéraire avec ${n.name}`, onclick: () => ifStill(() => toast(`${n.name} ne s’ouvre pas ?`, { icon: 'info', ms: 9000, action: { label: 'Copier le lieu', fn: () => copyText(place, 'Lieu copié') } })) }, icon('send', 15), 'Itinéraire');
+  return h('a', { class: 'btn sm', href: navUrl(place, set), target: '_blank', rel: 'noopener', 'data-nav': k, 'aria-label': `Itinéraire avec ${n.name}`, onclick: () => ifStill(() => toast(`${n.name} ne s’ouvre pas ?`, { icon: 'info', ms: 9000, action: { label: 'Copier le lieu', fn: () => copyText(typeof place === 'string' ? place : place.place || '', 'Lieu copié') } })) }, icon('send', 15), 'Y aller');
 };
 const telOf = m => String((m && m.phone) || '').replace(/[^\d+]/g, '');
 /* si l'appel ne part pas, le numéro s'affiche, prêt à copier */
@@ -1670,10 +1731,10 @@ const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
     h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)))),
-    h('div', { class: 'dacts' }, m.place ? navLink(m.place, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais')));
+    h('div', { class: 'dacts' }, m.place ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais')));
 };
 /* le net de la période : ce qu'il reste des revenus une fois l'URSSAF et les frais retirés. Replié, il tient en une ligne. */
-const netFold = (M, p) => fold('fNet', 'Net', { v: eur(M.net), tone: 'gold', pad: true },
+const netFold = (M, p) => fold('fNet', 'Net', { v: prefs.get('hideMoney') === '1' ? '***\u00a0€' : eur(M.net), tone: 'gold', pad: true },
   kv('Revenus', eur(M.rev), { sub: M.annex >= 0.5 ? `dont ${eur(M.annex)} sans URSSAF` : null }),
   kv('URSSAF', neg(Math.round(M.urssaf)), { id: 'tUrssaf', onclick: () => go('urssaf', () => { ui.uy = p.to.slice(0, 4); }) }),
   kv('Frais', neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
@@ -1925,7 +1986,7 @@ const openUrl = url => { const a = document.createElement('a'); a.href = url; a.
 const delMission = m => { const prev = E.clone(m); if (!Store.deleteMission(m.id)) return; toast(m.noDay ? 'Revenu supprimé' : 'Mission supprimée', { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); };
 const delMove = m => { const prev = E.clone(m); if (!Store.deleteMove(m.id)) return; toast('Supprimé', { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => Store.saveMove(prev) } }); };
 const missionRow = (m, c, week) => { swHint(); return swipe(missionRowBase(m, c, week), [
-  m.place && !m.noDay ? { icon: 'send', label: 'Y aller', cls: 'nav', fn: () => openUrl(NAV[navKey(c.set)].web(encodeURIComponent(m.place))) } : null,
+  m.place && !m.noDay ? { icon: 'send', label: 'Y aller', cls: 'nav', fn: () => openUrl(navUrl(m, c.set)) } : null,
   { icon: 'edit', label: 'Modifier', fn: () => (m.noDay ? revenueSheet({ id: m.id }) : missionSheet({ id: m.id })) },
   { icon: 'trash', label: 'Supprimer', cls: 'del', fn: () => delMission(m) }]); };
 const missionRowBase = (m, c, week) => {
@@ -1949,13 +2010,18 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
   const adj = adjusted(m), vc = adjOf(m), need = toClose(m), paidGap = m.paid && 'billedAmt' in m ? { was: E.num(m.billedAmt), delta: E.r2(E.num(m.amount) - E.num(m.billedAmt)) } : null, tag = paidGap || adj;
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), hrs = E.hoursText(m), per = E.dayMinutes(m) / 60, total = E.missionHours(m), f = fraisOf(m, c.s.moves), r = recuOf(m, c.s.moves), a = E.num(m.amount), net = resteOf(m, c.s.moves, c.rate), st = statusOf(m, c.today);
   $('#sheetTitle').textContent = m.noDay ? 'Revenu' : 'Mission';
-  const acts = [m.place ? navLink(m.place, c.set) : null, telLink(m)].filter(Boolean);
   const line = x => kv(x.type === 'frais' ? x.category : x.source, x.type === 'frais' ? neg(x.amount) : '+ ' + E.eurc(x.amount), { onclick: () => moveSheet({ id: x.id, missionId: m.id }) });
-  add(body, h('div', { class: 'vh' }, h('div', null, h('h3', null, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), cl.name),
-      h('p', null, m.noDay ? 'Hors planning' : end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
-      hrs ? h('p', null, per > 0 ? `${hrs}, ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : null), h('div', { class: 'vh-a' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('small', { class: 'gold', id: 'vStatus' }, 'À valider') : h('small', { class: st.tone || null, id: 'vStatus' }, st.label))),
-    acts.length ? h('div', { class: 'vacts', id: 'vActs' }, acts) : null,
-    m.spot || m.place || m.contact || m.phone || m.desc ? h('div', { class: 'card pad', id: 'vInfo' }, m.spot ? kv('Lieu', m.spot, { text: true }) : null, m.place ? kv('Adresse', m.place, { text: true }) : null, m.contact ? kv('Contact', m.contact, { text: true }) : null, m.phone ? kv('Téléphone', m.phone, { text: true }) : null, m.desc ? kv(m.noDay ? 'Note' : 'Description', m.desc, { text: true }) : null) : null,
+  const edit = () => (m.noDay ? revenueSheet({ id: m.id }) : missionSheet({ id: m.id }));
+  add(body, h('div', { class: 'mv-head' }, h('div', { class: 'mv-who' }, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), h('b', null, cl.name)),
+      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'À valider') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
+    h('div', { class: 'card mv-info', id: 'vInfo' },
+      m.noDay ? null : h('div', { class: 'mv-r' }, icon('calendar', 20), h('div', null, h('b', null, end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
+        h('small', null, hrs ? (per > 0 ? `${hrs} · ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : 'Horaires à préciser'))),
+      m.noDay ? null : h('div', { class: 'mv-r' }, icon('pin', 20), h('div', null, m.spot || m.place ? h('b', null, m.spot || m.place) : null, m.spot && m.place ? h('small', null, m.place) : null,
+        !m.place ? h('button', { type: 'button', class: 'mv-fix', id: 'vAddAddr', onclick: edit }, 'Ajouter l’adresse') : !geoOk(m) ? h('button', { type: 'button', class: 'mv-fix', id: 'vFixAddr', onclick: edit }, hasCp(m.place) ? 'Vérifier l’adresse' : 'Compléter l’adresse (code postal)') : null),
+        m.place ? navLink(m, c.set) : null),
+      m.contact || m.phone ? h('div', { class: 'mv-r' }, icon('user', 20), h('div', null, h('b', null, m.contact || m.phone), m.contact && m.phone ? h('small', null, m.phone) : null), telLink(m)) : null,
+      m.desc ? h('div', { class: 'mv-r mv-top' }, icon('info', 20), h('div', null, h('p', { class: 'mv-desc' }, m.desc))) : null),
     need ? h('button', { type: 'button', class: 'card pad closecall', id: 'vCloseCall', onclick: () => closeMission(m.id) }, icon('clock', 18), h('span', null, h('b', null, 'Mission terminée : valide les vraies heures'), h('small', null, 'Le montant se met à jour, heures sup comprises'))) : null,
     vc ? h('div', { class: 'card pad', id: 'vClosed' }, kv('Prévu', vc.pT || (vc.ph > 0 ? E.durText(vc.ph) : '–')), vc.rh > 0 ? kv('Réel', (vc.rT || E.durText(vc.rh)) + (vc.dh > 0.004 ? ` (+ ${E.durText(vc.dh)})` : vc.dh < -0.004 ? ` (− ${E.durText(-vc.dh)})` : '')) : null,
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
@@ -2643,7 +2709,7 @@ const missionSheet = init => {
     for (let w = E.weekStart(d.date); w <= d.until && out.length < 120; w = E.addDays(w, d.rep === 'w2' ? 14 : 7)) for (let i = 0; i < 7; i++) { const x = E.addDays(w, i); if (x > d.date && x <= d.until && wds.includes(E.dow(x)) && out.length < 120) out.push(x); }
     return out;
   };
-  d.contact = (orig || init).contact || ''; d.phone = (orig || init).phone || ''; d.spot = (orig || init).spot || '';
+  d.contact = (orig || init).contact || ''; d.phone = (orig || init).phone || ''; d.spot = (orig || init).spot || ''; d.geo = geoOk(orig || init) ? E.clone((orig || init).geo) : null; let warnedAddr = false;
   if (!clientList().some(c => c.id === d.clientId)) d.clientId = clientList().length === 1 ? clientList()[0].id : '';
   const client = () => clientList().find(c => c.id === d.clientId) || null, nameOf = id => ((cfg().clients || {})[id] || {}).name || 'Donneur supprimé', noInv = () => { const cl = client(); return !!cl && cl.invoice === 'none'; };
   const eff0 = !!orig && orig.paid === true, due0 = orig ? dueOf(cfg(), orig, today) : today; d.paid = eff0; d.paidOn = eff0 && E.isDate(orig.paidOn) ? orig.paidOn : '';
@@ -2661,7 +2727,10 @@ const missionSheet = init => {
     const fDate = h('input', { class: 'input', type: 'date', id: 'mDate', min: '2020-01-01', max: '2100-12-31', value: d.date }), hDate = h('div', { class: 'hint', id: 'mDateHint' }), eDate = h('div', { class: 'err', hidden: true });
     const fStart = h('input', { class: 'input', type: 'time', id: 'mStart', value: d.start }), fEnd = h('input', { class: 'input', type: 'time', id: 'mEnd', value: d.end }), hTime = h('div', { class: 'hint', id: 'mTimeHint' });
     const fAmount = h('input', { class: 'input', id: 'mAmount', inputmode: 'decimal', autocomplete: 'off', maxlength: 12, placeholder: '', value: d.amount }), hAmount = h('div', { class: 'hint', id: 'mAmountHint' }), eAmount = h('div', { class: 'err', hidden: true });
-    const fPlace = h('input', { class: 'input', id: 'mPlace', autocomplete: 'off', maxlength: 120, placeholder: 'Adresse complète, pour l’itinéraire', value: d.place, oninput: e => { d.place = e.target.value; placeTouched = true; } });
+    const fPlace = h('input', { class: 'input', id: 'mPlace', autocomplete: 'off', maxlength: 120, placeholder: 'Tape le début : 12 rue…', value: d.place, oninput: e => { d.place = e.target.value; d.geo = null; placeTouched = true; addrHint(); } });
+    const hAddr = h('div', { class: 'hint', id: 'mAddrHint' }), eAddr = h('div', { class: 'err', hidden: true });
+    const addrHint = () => { const pl = d.place.trim(); hAddr.className = 'hint' + (pl && !d.geo ? ' gold' : pl ? ' good' : ''); hAddr.textContent = !pl ? 'Choisis dans la liste : code postal et GPS sont ajoutés pour Waze' : d.geo ? '✓ Adresse vérifiée, guidage précis' : hasCp(pl) ? 'Choisis l’adresse dans la liste pour un guidage précis' : 'Il manque le code postal : choisis l’adresse dans la liste'; if (d.geo || !pl) setErr(eAddr, null, ''); };
+    const zAddr = addrSuggest(fPlace, a => { d.place = a.label; d.geo = { lat: a.lat, lon: a.lon }; fPlace.value = a.label; placeTouched = true; markDirty(); addrHint(); });
     const fSpot = h('input', { class: 'input', id: 'mSpot', autocomplete: 'off', maxlength: 60, placeholder: 'Ex. Monoprix Jean Jaurès', value: d.spot, oninput: e => { d.spot = e.target.value; } });
     const fDesc = h('textarea', { class: 'input', id: 'mDesc', maxlength: 400, rows: 2, placeholder: 'Facultatif', value: d.desc, oninput: e => { d.desc = e.target.value; } });
     const fInvOn = h('input', { class: 'input', type: 'date', id: 'mInvOn', min: '2020-01-01', max: '2100-12-31', value: d.invoicedOn || today }), zInvOn = h('div', { class: 'field', id: 'mInvBox', hidden: true }, h('label', { for: 'mInvOn' }, 'Facture envoyée le'), fInvOn);
@@ -2713,7 +2782,7 @@ const missionSheet = init => {
       const fa = !touched && from.amount, ft = !timeTouched && from.time; hFrom.hidden = !(fa || ft); hFrom.textContent = fa || ft ? `${fa && ft ? 'Horaires et montant repris' : fa ? 'Montant repris' : 'Horaires repris'} de la mission du ${dateYear(fa || ft, today)}` : '';
       const here = d.place.trim().toLowerCase(), spots = cl && !adding && !(orig && here) ? placesOf().filter(m => String(m.place).trim().toLowerCase() !== here).slice(0, 3) : [];
       zPlaces.hidden = !spots.length; zPlaces.replaceChildren(...spots.map(m => h('button', { type: 'button', class: 'opt', 'data-place': String(m.place).trim(), onclick: () => {
-        d.place = String(m.place).trim(); fPlace.value = d.place; placeTouched = true; markDirty(); if (m.spot && !d.spot.trim()) { d.spot = m.spot; fSpot.value = d.spot; }
+        d.place = String(m.place).trim(); d.geo = geoOk(m) ? E.clone(m.geo) : null; fPlace.value = d.place; placeTouched = true; markDirty(); addrHint(); if (m.spot && !d.spot.trim()) { d.spot = m.spot; fSpot.value = d.spot; }
         if (!d.contact.trim() && !d.phone.trim() && (m.contact || m.phone)) { d.contact = m.contact || ''; d.phone = m.phone || ''; const a = $('#mContact'), b = $('#mPhone'); if (a) a.value = d.contact; if (b) b.value = d.phone; }
         refresh(); } }, icon('pin', 15), h('span', null, m.spot || String(m.place).trim()))));
       sInv.hidden = free; zInvOn.hidden = free || !d.invoiced;
@@ -2742,6 +2811,7 @@ const missionSheet = init => {
       const amount = E.num(d.amount), cl = client();
       const b1 = setErr(eClient, null, cl && !adding ? '' : (adding ? 'Crée-le d’abord, ou choisis-en un.' : 'Choisis un donneur d’ordre.')), b2 = setErr(eDate, fDate, dateErr(d.date)), b3 = setErr(eAmount, fAmount, amountErr(amount, 'Indique le montant de la mission.'));
       if (b1 || b2 || b3) { (b1 ? zClients.querySelector('button') : b2 ? fDate : fAmount).focus(); return; }
+      if (d.place.trim() && !d.geo && !hasCp(d.place) && !warnedAddr && navigator.onLine !== false) { warnedAddr = true; setErr(eAddr, fPlace, 'Sans code postal, Waze risque de se tromper. Choisis l’adresse dans la liste, ou touche encore Enregistrer pour la garder telle quelle.'); fPlace.focus(); return; }
       if (d.payDate && !E.okDate(d.payDate)) { toast('La date de paiement n’est pas valide.', { bad: true }); return; }
       if (orig && d.paid && d.paidOn && !E.okDate(d.paidOn)) { toast('La date de réception n’est pas valide.', { bad: true }); return; }
       const free = noInv(), sent = d.invoiced && !free; if (sent && !E.okDate(d.invoicedOn)) { toast('La date de la facture n’est pas valide.', { bad: true }); fInvOn.focus(); return; }
@@ -2758,14 +2828,14 @@ const missionSheet = init => {
         else if (orig && eff0) m.unpaid = due <= today;
         else if (orig) m.unpaid = orig.unpaid === true;
         if (m.paid && !free) { m.invoiced = true; if (!m.invoicedOn) m.invoicedOn = E.okDate(d.invoicedOn) ? d.invoicedOn : today; }
-        if (d.start) m.start = d.start; if (d.end) m.end = d.end; if (place) m.place = place; if (d.spot.trim()) m.spot = d.spot.trim().slice(0, 60); if (desc) m.desc = desc; if (d.contact.trim()) m.contact = d.contact.trim(); if (d.phone.trim()) m.phone = d.phone.trim();
+        if (d.start) m.start = d.start; if (d.end) m.end = d.end; if (place) m.place = place; if (place && d.geo) m.geo = { lat: d.geo.lat, lon: d.geo.lon }; if (d.spot.trim()) m.spot = d.spot.trim().slice(0, 60); if (desc) m.desc = desc; if (d.contact.trim()) m.contact = d.contact.trim(); if (d.phone.trim()) m.phone = d.phone.trim();
         if (orig && orig.closed) for (const k of ['closed', 'closedOn', 'plan', 'realH', 'hRate', 'extraNote', 'realStart', 'realEnd']) if (k in orig) m[k] = E.clone(orig[k]);
         if (orig && m.paid) for (const k of ['billedAmt', 'gapNote']) if (k in orig) m[k] = orig[k];   // la validation de fin reste
         if (sid) m.seriesId = sid; if (orig && orig.createdAt) m.createdAt = orig.createdAt;
         list.push(m);
       }
       /* toute la série : les suivantes pas encore facturées prennent les mêmes réglages, et se décalent d'autant si la date a bougé */
-      if (d.scope === 'all') { const mv = E.diffDays(orig.date, d.date); for (const x of later) { const m = { id: x.id, clientId: d.clientId, date: E.addDays(x.date, mv), days: d.days, amount, payAuto: true, payDate: '', invoiced: false, paid: false, paidOn: '', unpaid: false, seriesId: orig.seriesId }; m.payDate = dueOf(cfg(), m, today); if (d.start) m.start = d.start; if (d.end) m.end = d.end; if (place) m.place = place; if (d.spot.trim()) m.spot = d.spot.trim().slice(0, 60); if (desc) m.desc = desc; if (d.contact.trim()) m.contact = d.contact.trim(); if (d.phone.trim()) m.phone = d.phone.trim(); if (x.createdAt) m.createdAt = x.createdAt; list.push(m); } }
+      if (d.scope === 'all') { const mv = E.diffDays(orig.date, d.date); for (const x of later) { const m = { id: x.id, clientId: d.clientId, date: E.addDays(x.date, mv), days: d.days, amount, payAuto: true, payDate: '', invoiced: false, paid: false, paidOn: '', unpaid: false, seriesId: orig.seriesId }; m.payDate = dueOf(cfg(), m, today); if (d.start) m.start = d.start; if (d.end) m.end = d.end; if (place) m.place = place; if (place && d.geo) m.geo = { lat: d.geo.lat, lon: d.geo.lon }; if (d.spot.trim()) m.spot = d.spot.trim().slice(0, 60); if (desc) m.desc = desc; if (d.contact.trim()) m.contact = d.contact.trim(); if (d.phone.trim()) m.phone = d.phone.trim(); if (x.createdAt) m.createdAt = x.createdAt; list.push(m); } }
       const pm = E.monthOf(list[0].payDate || d.date), revOf = () => monthMoney(context(), pm).rev, before = revOf();   // l'objectif se joue le mois où la mission sera payée
       if (!Store.saveMissions(list)) return;
       if (orig && orig.clientId !== d.clientId) for (const x of Store.S.moves.filter(k => k.missionId === orig.id)) Store.saveMove(Object.assign({}, x, { activity: d.clientId }));
@@ -2785,7 +2855,7 @@ const missionSheet = init => {
       h('div', { style: { margin: '-10px 0 16px' } }, hTime),
       h('div', { class: 'field' }, h('label', { for: 'mAmount' }, 'Montant (€)'), fAmount, hAmount, eAmount),
       h('div', { class: 'field' }, h('label', { for: 'mSpot' }, 'Lieu'), fSpot, zPlaces),
-      h('div', { class: 'field' }, h('label', { for: 'mPlace' }, 'Adresse'), fPlace),
+      h('div', { class: 'field addr' }, h('label', { for: 'mPlace' }, 'Adresse'), fPlace, zAddr, hAddr, eAddr),
       zFb,
       /* le reste se déplie ; ouvert d'office quand la mission a déjà une description, un contact ou une facture */
       moreBox('mMore', 'Répéter, description, facture', !!orig && !!(d.desc || d.contact || d.phone || d.invoiced || d.paid), null,
