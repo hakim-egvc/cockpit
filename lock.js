@@ -73,6 +73,7 @@
       if (mode === 'set') { const cb = onDone; mode = 'unlock'; unlock(); if (cb) cb(false); return; }
       const f = box.querySelector('#lkForgot');
       if (!forgotArmed) { forgotArmed = true; f.textContent = 'Me déconnecter'; msg('Tes données restent en ligne. Reconnecte-toi par e-mail, puis choisis un nouveau code.'); return; }
+      if (window.cockpitSync && window.cockpitSync.pending()) { const r = await window.cockpitSync.signOut(); if (r && r.pending) { msg(`${r.pending} saisie${r.pending > 1 ? 's' : ''} pas encore envoyée${r.pending > 1 ? 's' : ''}. Reconnecte-toi au réseau, puis réessaie.`, true); return; } }
       clearPin(); if (window.cockpitSync) await window.cockpitSync.signOut(); else location.reload();
     });
     addEventListener('keydown', e => { if (box.hidden) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') { entry = entry.slice(0, -1); dots(); } });

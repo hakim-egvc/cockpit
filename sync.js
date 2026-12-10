@@ -212,12 +212,13 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
   /* hors ligne au tout premier lancement, sans copie : on le dit plutôt que de laisser tourner */
-  const feedUrl = async () => {
-    try { const k = 'sync.feed', c = localStorage.getItem(k); if (c) return c;
-      if (!st.session) return null; const { data } = await sb.from('feeds').select('token').maybeSingle();
-      if (!data) return null; const u = `${SB_URL}/functions/v1/agenda?t=${data.token}`; localStorage.setItem(k, u); return u; } catch (e) { return null; }
-  };
-  window.cockpitSync = { st, sync, feedUrl, signOut: async () => { await sb.auth.signOut(); cache = {}; outbox = []; syncedAt = null; owner = null; save(); location.reload(); }, pending: () => outbox.length };
+  window.cockpitSync = { st, sync, pending: () => outbox.length,
+    /* jamais de déconnexion avec des saisies pas encore envoyées : elles seraient perdues */
+    signOut: async () => {
+      if (outbox.length && st.session && navigator.onLine !== false) await sync();
+      if (outbox.length) return { pending: outbox.length };
+      await sb.auth.signOut(); cache = {}; outbox = []; syncedAt = null; owner = null; save(); location.reload(); return { ok: true };
+    } };
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
