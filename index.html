@@ -53,6 +53,7 @@
 @keyframes splb{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 .swp{position:relative;overflow:hidden}
 [data-gear] .row-m{display:flex;align-items:center;gap:12px;width:100%;text-align:left}
+.sheet .card [data-gear].row{padding:6px 16px;min-height:52px}
 .gdot{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--card-3);display:flex;align-items:center;justify-content:center}
 .gdot.must{border-color:var(--gold)}
 .gdot.on{background:var(--good);border-color:var(--good);color:#0b0b0c}
@@ -1469,7 +1470,8 @@ const periodSheet = () => openSheet('Période', (body, foot) => {
 const hero = (o, ...kids) => { const n = h(o.go ? 'button' : 'div', { class: 'num', id: o.id, type: o.go ? 'button' : null, onclick: o.go || null }); if (prefs.get('hideMoney') === '1') n.textContent = '***\u00a0€'; else countUp(n, o.id + (o.key || ''), o.value, eur); return h('section', { class: 'hero' }, h('div', { class: 'hl' }, o.go ? h('button', { class: 'hl-go', type: 'button', id: o.id + 'Go', onclick: o.go }, h('span', null, o.label), icon('right', 14)) : h('span', null, o.label), o.side || null), n, o.sub || null, kids); };
 /* sous le chiffre : une ou deux paires libellé, montant */
 const legend = (id, a, b) => h('p', { class: 'hs', id }, [a, b].filter(Boolean).map(([l, v]) => h('span', null, l + ' ', h('b', null, v))));
-const split = M => (M.rev >= 0.5 ? legend('split', ['Reçu', eur(M.got)], M.rev - M.got >= 0.5 ? ['Attendu', eur(M.rev - M.got)] : null) : null);
+const MASK = '***\u00a0€', hidden$ = () => prefs.get('hideMoney') === '1', meur = v => (hidden$() ? MASK : eur(v)), meurc = v => (hidden$() ? MASK : E.eurc(v));
+const split = M => (M.rev >= 0.5 ? legend('split', ['Reçu', meur(M.got)], M.rev - M.got >= 0.5 ? ['Attendu', meur(M.rev - M.got)] : null) : null);
 /* une part : le nom, le montant, le pourcentage, et une barre en fond à la mesure de la part */
 const share = o => {
   const r = o.total > 0 ? Math.max(0, Math.min(1, o.v / o.total)) : 0;
@@ -1741,15 +1743,15 @@ const dayCard = (m, c, i) => {
     h('div', { class: 'dacts' }, m.place ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais')));
 };
 /* le net de la période : ce qu'il reste des revenus une fois l'URSSAF et les frais retirés. Replié, il tient en une ligne. */
-const netFold = (M, p) => fold('fNet', 'Net', { v: prefs.get('hideMoney') === '1' ? '***\u00a0€' : eur(M.net), tone: 'gold', pad: true },
-  kv('Revenus', eur(M.rev), { sub: M.annex >= 0.5 ? `dont ${eur(M.annex)} sans URSSAF` : null }),
-  kv('URSSAF', neg(Math.round(M.urssaf)), { id: 'tUrssaf', onclick: () => go('urssaf', () => { ui.uy = p.to.slice(0, 4); }) }),
-  kv('Frais', neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
+const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pad: true },
+  kv('Revenus', meur(M.rev), { sub: M.annex >= 0.5 && !hidden$() ? `dont ${eur(M.annex)} sans URSSAF` : null }),
+  kv('URSSAF', hidden$() ? MASK : neg(Math.round(M.urssaf)), { id: 'tUrssaf', onclick: () => go('urssaf', () => { ui.uy = p.to.slice(0, 4); }) }),
+  kv('Frais', hidden$() ? MASK : neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
 /* ---------- Accueil : les revenus de la période, la mission du jour (ou la prochaine) ; le reste se déplie ---------- */
 const viewAccueil = c => {
   const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = up.filter(m => m.date <= c.today), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
   return [periodBar('full', c),
-    hero({ id: 'heroNum', key: p.key, label: 'Revenus', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, `${pc(M.rev / goal)} de l’objectif`) : null }),
+    hero({ id: 'heroNum', key: p.key, label: 'Revenus', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
     h('div', { class: 'folds' }, netFold(M, p)),
     head.length ? sec(now.length ? 'Aujourd’hui' : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
@@ -1789,7 +1791,7 @@ const profitBlock = (c, p) => {
   rows.sort((a, b) => { const x = f(a), y = f(b); return x < y ? 1 : x > y ? -1 : a.cl.name.localeCompare(b.cl.name); });
   const pcs = v => (v == null ? '–' : `${Math.round(v * 100)} %`), stat = r => [E.pl(r.list.length, 'mission'), r.days > 0 ? `${E.nfmt(r.days)} j` : '', r.hrs > 0 ? E.durText(r.hrs) : '', `marge ${pcs(r.margin)}`].filter(Boolean).join(' · ');
   const side = r => (k === 'hour' ? (r.perH == null ? 'heures à saisir' : `${E.eurc(r.perH)}/h`) : k === 'date' ? `dernière le ${E.dNum(r.last)}` : (r.perDay == null ? '' : `${E.eurc(r.perDay)}/j`));
-  return h('div', { class: 'folds' }, fold('fProfit', 'Rentabilité', { v: E.eurc(tot) },
+  return h('div', { class: 'folds' }, fold('fProfit', 'Rentabilité', { v: meurc(tot) },
     h('div', { class: 'seg psort', role: 'group', 'aria-label': 'Trier par', id: 'pSort' }, Object.entries(PSORT).map(([key, [l]]) => h('button', { type: 'button', id: 'ps-' + key, 'aria-pressed': String(k === key), onclick: () => { ui.rs = key; render(); } }, l))),
     h('div', { id: 'profit' }, rows.map(r => h('button', { type: 'button', class: 'row', 'data-profit': r.cl.id, 'aria-label': `${r.cl.name}, net ${eur(r.net)}. Voir le détail`, onclick: () => profitSheet(r.cl.id, p) },
       h('span', { class: 'row-t' }, who(r.cl), h('small', null, stat(r))), h('span', { class: 'row-r' }, h('b', { class: r.net < 0 ? 'bad' : null }, E.eurc(r.net)), h('small', null, side(r)))))),
@@ -2116,7 +2118,7 @@ const moveRowBase = (m, c, month, inCat) => {
 const viewFrais = c => {
   const p = periodNow(c), M = money(c, p.from, p.to), list = fraisIn(c, p.from, p.to), cats = [...M.cats].sort((a, b) => b[1] - a[1]);
   return [periodBar('full', c), hero({ id: 'fraisNum', key: p.key, label: 'Total', value: M.frais, sub: M.rev >= 0.5 && M.frais >= 0.5 ? h('p', { class: 'hs', id: 'fraisPart' }, `${pc(M.frais / M.rev)} des revenus`) : null }),
-    cats.length ? h('div', { class: 'folds', id: 'cats' }, cats.map(([k, v]) => { const l = list.filter(m => m.category === k).reverse(); return fold('cat-' + k, k, { n: l.length, v: E.eurc(v), temp: true, attrs: { 'data-cat': k } }, l.map(m => moveRow(m, c, p.months.length > 1, true))); })) : none(`Aucun frais ${p.none}.`)];
+    cats.length ? h('div', { class: 'folds', id: 'cats' }, cats.map(([k, v]) => { const l = list.filter(m => m.category === k).reverse(); return fold('cat-' + k, k, { n: l.length, v: meurc(v), temp: true, attrs: { 'data-cat': k } }, l.map(m => moveRow(m, c, p.months.length > 1, true))); })) : none(`Aucun frais ${p.none}.`)];
 };
 /* les catégories : ajouter, renommer (les frais déjà saisis suivent), retirer */
 const sameCat = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -2481,7 +2483,7 @@ const gearSheet = () => liveSheet('Matériel', (body, foot) => {
       const l = g.items.filter(x => x.cat === cat || (cat === 'autre' && !GEAR_CATS[x.cat])).filter(x => f === 'all' || (f === 'own' ? x.own : !x.own)).sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0)); if (!l.length) return null;
       const all = g.items.filter(x => x.cat === cat || (cat === 'autre' && !GEAR_CATS[x.cat]));
       return sec(GEAR_CATS[cat], side(`${all.filter(x => x.own).length} / ${all.length}`), h('div', { class: 'card', 'data-gcat': cat }, l.map(x => swipe(h('div', { class: 'row', 'data-gear': x.id, 'data-own': String(!!x.own) },
-        h('button', { type: 'button', class: 'row-m', onclick: () => gearItem(x.id) }, h('span', { class: 'gdot' + (x.own ? ' on' : x.must ? ' must' : '') }, x.own ? icon('check', 13) : null), h('span', { class: 'row-t' }, h('b', null, x.name),
+        h('button', { type: 'button', class: 'row-m', onclick: () => gearItem(x.id) }, h('span', { class: 'row-t' }, h('b', null, x.name),
           x.own ? (x.price > 0 ? h('small', null, E.eurc(x.price)) : null) : x.must ? h('small', { class: 'gold' }, 'Indispensable') : null))),
         [{ icon: 'edit', label: 'Modifier', fn: () => gearItem(x.id) }, { icon: 'trash', label: 'Supprimer', cls: 'del', fn: () => del(x) }],
         x.own ? { icon: 'x', label: 'Je ne l’ai plus', cls: 'off', fn: () => toggle(x) } : { icon: 'check', label: 'Je l’ai', fn: () => toggle(x) }))));
