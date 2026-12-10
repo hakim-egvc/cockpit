@@ -6,7 +6,7 @@
 <title>Mon cockpit financier</title>
 <meta name="claude:search" content="Tableau de bord financier pour indépendant, en français. On y suit les revenus, le net après URSSAF et frais, un planning de missions avec itinéraire, les frais, l'URSSAF, l'épargne, une liste d'actions à cocher et des stats (net par mois en graphique, tarif par jour, part de chaque donneur d'ordre). Page mobile sobre, noire et dorée, à cinq onglets. Aussi appelé cockpit financier ou suivi de micro-entreprise.">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b0b0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,7 +23,7 @@
 #loginBox{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
 #loginBox[hidden]{display:none}
 #loginBox .lb-card{width:100%;max-width:360px;text-align:center}
-#loginBox .lb-dial{width:64px;height:64px;margin:0 auto 18px;border-radius:50%;border:6px solid var(--card-3);border-top-color:var(--gold);border-left-color:var(--gold);transform:rotate(-20deg)}
+#loginBox .lb-dial{width:84px;height:50px;margin:0 auto 22px;background:url(logo.svg) center/contain no-repeat}
 #loginBox h1{margin:0 0 6px;font:600 22px/1.2 var(--font);color:var(--ink)}
 #loginBox .lb-sub{margin:0 0 26px;color:var(--ink-2);font-size:14px}
 #loginBox button,#loginBox input{width:100%;height:48px;border-radius:12px;font:500 15px var(--font)}
@@ -1905,13 +1905,12 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
   const line = x => kv(x.type === 'frais' ? x.category : x.source, x.type === 'frais' ? neg(x.amount) : '+ ' + E.eurc(x.amount), { onclick: () => moveSheet({ id: x.id, missionId: m.id }) });
   add(body, h('div', { class: 'vh' }, h('div', null, h('h3', null, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), cl.name),
       h('p', null, m.noDay ? 'Hors planning' : end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
-      hrs ? h('p', null, per > 0 ? `${hrs}, ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : null), h('div', { class: 'vh-a' }, tag ? priceTag(tag, 'vAdj') : null, h('b', { id: 'vAmount', class: tag ? (tag.delta < 0 ? 'bad' : 'good') : null }, E.eurc(a)), need ? h('small', { class: 'gold', id: 'vStatus' }, 'À valider') : h('small', { class: st.tone || null, id: 'vStatus' }, st.label))),
+      hrs ? h('p', null, per > 0 ? `${hrs}, ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : null), h('div', { class: 'vh-a' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('small', { class: 'gold', id: 'vStatus' }, 'À valider') : h('small', { class: st.tone || null, id: 'vStatus' }, st.label))),
     acts.length ? h('div', { class: 'vacts', id: 'vActs' }, acts) : null,
     m.spot || m.place || m.contact || m.phone || m.desc ? h('div', { class: 'card pad', id: 'vInfo' }, m.spot ? kv('Lieu', m.spot, { text: true }) : null, m.place ? kv('Adresse', m.place, { text: true }) : null, m.contact ? kv('Contact', m.contact, { text: true }) : null, m.phone ? kv('Téléphone', m.phone, { text: true }) : null, m.desc ? kv(m.noDay ? 'Note' : 'Description', m.desc, { text: true }) : null) : null,
     need ? h('button', { type: 'button', class: 'card pad closecall', id: 'vCloseCall', onclick: () => closeMission(m.id) }, icon('clock', 18), h('span', null, h('b', null, 'Mission terminée : valide les vraies heures'), h('small', null, 'Le montant se met à jour, heures sup comprises'))) : null,
-    vc ? h('div', { class: 'card pad', id: 'vClosed' }, kv('Prévu', [vc.pT, vc.ph > 0 ? E.durText(vc.ph) : '', E.eurc(vc.was)].filter(Boolean).join(' · ')), vc.rh > 0 ? kv('Réel', [vc.rT, E.durText(vc.rh)].filter(Boolean).join(' · ')) : null,
-      vc.dh > 0.004 ? kv('Heures sup', `+ ${E.durText(vc.dh)}${vc.rate > 0 ? ` × ${E.eurc(vc.rate)}/h` : ''}`) : vc.dh < -0.004 ? kv('Heures en moins', `− ${E.durText(-vc.dh)}`) : null,
-      adj ? kv('Ajustement', signEur(adj.delta), { id: 'vDelta' }) : null, vc.note ? kv('Motif', vc.note, { text: true }) : null,
+    vc ? h('div', { class: 'card pad', id: 'vClosed' }, kv('Prévu', vc.pT || (vc.ph > 0 ? E.durText(vc.ph) : '–')), vc.rh > 0 ? kv('Réel', (vc.rT || E.durText(vc.rh)) + (vc.dh > 0.004 ? ` (+ ${E.durText(vc.dh)})` : vc.dh < -0.004 ? ` (− ${E.durText(-vc.dh)})` : '')) : null,
+      adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
