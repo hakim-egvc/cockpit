@@ -266,6 +266,20 @@ button.sh[aria-pressed=true]>i{background:color-mix(in srgb,var(--gold) 34%,tran
 .skey{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px;color:var(--ink-2)}
 .skey span{display:inline-flex;align-items:center;gap:6px}
 .skey i{width:9px;height:9px;border-radius:3px}
+.mx-sum{margin:18px 2px 6px}.mx-sum b{display:block;font:600 34px/1.1 var(--font);letter-spacing:-.02em}.mx-sum small{color:var(--ink-2);font-size:14px}
+.mx-m{display:flex;align-items:baseline;justify-content:space-between;margin:26px 4px 10px}.mx-m h2{margin:0;font:600 17px var(--font)}.mx-m span{color:var(--ink-3);font-size:13.5px}
+.mx-l{display:flex;flex-direction:column;gap:10px}
+.mx-l .swp{border-radius:18px}
+.mc{display:flex;align-items:stretch;gap:14px;width:100%;padding:14px 16px 14px 14px;text-align:left;color:var(--ink);background:var(--card);border-radius:18px}
+.mc-d{flex:none;width:52px;border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:color-mix(in srgb,var(--cc) 16%,transparent);color:var(--ink)}
+.mc-d b{font:650 22px/1 var(--font)}.mc-d span{font-size:11.5px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+.mc-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;justify-content:center}
+.mc-top{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)}.mc-top i{width:7px;height:7px;border-radius:50%;background:var(--cc);flex:none}
+.mc-top .soon{color:var(--gold-text);font-weight:600}
+.mc-m b{font:600 16px/1.25 var(--font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-m small{font-size:13.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-w{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--gold-text);margin-top:2px}
+.mc-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:4px}.mc-r b{font:600 16px var(--font)}.mc-r small{font-size:12.5px;color:var(--ink-3)}.mc-r small.gold{color:var(--gold-text)}.mc-r small.bad{color:var(--crit)}.mc-r small.good{color:var(--good)}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
 .tile{display:flex;flex-direction:column;gap:3px;padding:13px 14px;border-radius:16px;background:var(--card)}
 .tile span,.tile small{font-size:13px;line-height:1.35;color:var(--ink-2)}
@@ -2143,28 +2157,40 @@ const missionRowBase = (m, c, week) => {
       toClose(m) ? h('small', { class: 'gold', 'data-status': 'close' }, 'Fin de mission') : st.k === 'plan' ? null : h('small', { class: st.tone || null, 'data-status': st.k }, st.label)));
 };
 /* ---------- Planning : le calendrier du mois, puis ses missions ; ses chiffres se déplient ---------- */
-/* ---------- Missions : à venir (par semaine, avec ce qu'il manque pour partir serein) ou le calendrier du mois ---------- */
-const weekOf = d => E.addDays(d, -((E.dow(d) + 6) % 7));
-const viewNext = c => {
-  const up = upcoming(c), wk0 = weekOf(c.today), m30 = up.filter(m => m.date <= E.addDays(c.today, 30));
-  const miss = up.filter(m => m.date <= E.addDays(c.today, 14) && (!m.place || (!geoOk(m) && !hasCp(m.place)) || !E.isTime(m.start)));
-  const groups = []; for (const m of up) { const w = weekOf(m.date); let g = groups.find(x => x.w === w); if (!g) groups.push(g = { w, l: [] }); g.l.push(m); }
-  const wname = w => (w === wk0 ? 'Cette semaine' : w === E.addDays(wk0, 7) ? 'Semaine prochaine' : `Semaine du ${E.dNum(w)}`);
-  if (!up.length) return [none('Aucune mission à venir. Le + en ajoute une.')];
-  return [h('div', { class: 'tiles', id: 'nextTiles' },
-      h('div', { class: 'tile' }, h('span', null, '30 prochains jours'), h('b', null, meurc(sum(m30))), h('small', null, `${E.pl(m30.length, 'mission')} · ${E.nfmt(sum(m30, m => m.days))} j`)),
-      (nx => { const l = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === nx); return h('div', { class: 'tile' }, h('span', null, cap1(E.monthName(nx))), h('b', null, meurc(sum(l))), h('small', null, `${E.pl(l.length, 'mission')} · ${E.nfmt(sum(l, m => m.days))} j`)); })(E.monthOf(E.addDays(E.monthEnd(c.cur), 1)))),
-    miss.length ? h('button', { type: 'button', class: 'card pad closecall', id: 'nextMiss', style: { marginTop: '14px' }, onclick: () => missionView(miss[0].id) }, icon('alert', 18),
-      h('span', null, h('b', null, `${E.pl(miss.length, 'mission')} à compléter`), h('small', null, 'Adresse ou horaires manquants dans les 15 jours')), icon('right', 16)) : null,
-    groups.slice(0, 10).map(g => sec(wname(g.w), side(`${meurc(sum(g.l))} · ${E.nfmt(sum(g.l, m => m.days))} j`, 'wk-' + g.w), card('wl-' + g.w, g.l.map(m => missionRow(m, c, true))))),
-    groups.length > 10 ? h('div', { class: 'sheet-links' }, link('nextCal', 'La suite au calendrier', () => { ui.pm = 'cal'; ui.ym = E.monthOf(groups[10].w); render(); })) : null];
+/* ---------- Missions : de grosses cartes lisibles, par mois. À venir (avec « demain », « dans 3 jours » et ce qu'il manque), passées (avec leur étape), ou le calendrier ---------- */
+const cityOf = p => { const x = /\b\d{5}\s+([^,]+)/.exec(String(p || '')); return x ? x[1].trim() : ''; };
+const missionCard = (m, c, past) => {
+  const cl = clientOf(c, m.clientId), end = E.missionEnd(m), st = statusOf(m, c.today), n = Math.round((Date.parse(m.date) - Date.parse(c.today)) / 864e5);
+  const when = past ? '' : n <= 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : n < 30 ? `Dans ${n} jours` : '';
+  const place = spotOf(m) || m.place || 'Lieu à préciser', city = cityOf(m.place);
+  const info = [end !== m.date ? `${E.dNum(m.date)} → ${E.dNum(end)}` : '', E.isTime(m.start) ? E.hoursText(m) : '', city && !place.includes(city) ? city : ''].filter(Boolean).join(' · ') || (E.num(m.days) < 1 ? 'Demi-journée' : 'Journée');
+  const warn = past || n >= 15 ? '' : !m.place ? 'Adresse à ajouter' : !geoOk(m) && !hasCp(m.place) ? 'Code postal manquant' : !E.isTime(m.start) ? 'Horaires à préciser' : '';
+  const chip = past ? (toClose(m) ? ['Fin de mission', 'gold'] : [st.label, st.tone]) : [E.num(m.days) > 1 ? `${E.nfmt(m.days)} jours` : '', ''];
+  const card = h('button', { type: 'button', class: 'mc', 'data-mission': m.id, style: { '--cc': colorOf(cl) }, 'aria-label': `${cl.name}, ${E.dShort(m.date)}, ${place}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
+    h('span', { class: 'mc-d' }, h('b', null, String(+m.date.slice(8))), h('span', null, E.WD[E.dow(m.date)].replace('.', ''))),
+    h('span', { class: 'mc-m' }, h('span', { class: 'mc-top' }, h('i'), cl.name, when ? h('span', { class: 'soon' }, '· ' + when) : null), h('b', null, place), h('small', null, info),
+      warn ? h('span', { class: 'mc-w' }, icon('alert', 13), warn) : null),
+    h('span', { class: 'mc-r' }, h('b', null, meurc(m.amount)), chip[0] ? h('small', { class: chip[1] || null }, chip[0]) : null));
+  return swipe(card, [m.place ? { icon: 'send', label: 'Y aller', cls: 'nav', fn: () => openUrl(navUrl(m, c.set)) } : null, { icon: 'edit', label: 'Modifier', fn: () => missionSheet({ id: m.id }) }, { icon: 'trash', label: 'Supprimer', cls: 'del', fn: () => delMission(m) }]);
+};
+const byMonth = (list, c, past) => {
+  const g = []; for (const m of list) { const ym = E.monthOf(m.date); let x = g.find(y => y.ym === ym); if (!x) g.push(x = { ym, l: [] }); x.l.push(m); }
+  return g.map(x => h('section', { 'data-ym': x.ym }, h('div', { class: 'mx-m' }, h('h2', null, cap1(E.monthName(x.ym)) + (x.ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + x.ym.slice(0, 4) : '')), h('span', null, `${meurc(sum(x.l))} · ${E.pl(x.l.length, 'mission')}`)),
+    h('div', { class: 'mx-l' }, x.l.map(m => missionCard(m, c, past)))));
 };
 const viewPlanning = c => {
-  const seg = h('div', { class: 'seg', id: 'pmSeg', role: 'group', 'aria-label': 'Affichage', style: { marginTop: '6px' } }, [['next', 'À venir'], ['cal', 'Calendrier']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(ui.pm === k), onclick: () => { ui.pm = k; render(); } }, l)));
-  if (ui.pm !== 'cal') return [seg, viewNext(c)];
-  const ym = ui.ym, list = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate), total = sum(list);
-  return [seg, periodBar('mois'), calendar(c, ym),
-    list.length ? sec('Missions', side(meurc(total), 'wTotal'), card('monthList', list.map(m => missionRow(m, c, true)))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.')];
+  const seg = h('div', { class: 'seg', id: 'pmSeg', role: 'group', 'aria-label': 'Affichage', style: { marginTop: '6px' } }, [['next', 'À venir'], ['past', 'Passées'], ['cal', 'Calendrier']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(ui.pm === k), onclick: () => { ui.pm = k; render(); window.scrollTo(0, 0); } }, l)));
+  if (ui.pm === 'cal') {
+    const ym = ui.ym, list = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate);
+    return [seg, periodBar('mois'), calendar(c, ym), list.length ? h('div', { class: 'mx-l', id: 'monthList', style: { marginTop: '16px' } }, list.map(m => missionCard(m, c, m.date < c.today))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.')];
+  }
+  if (ui.pm === 'past') {
+    const list = c.s.missions.filter(m => !m.noDay && (E.missionEnd(m) < c.today || m.closed)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 40);
+    return [seg, list.length ? byMonth(list, c, true) : none('Aucune mission passée.')];
+  }
+  const now = c.s.missions.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today), up = now.concat(upcoming(c).filter(m => !now.includes(m)));
+  if (!up.length) return [seg, none('Aucune mission à venir. Le + en ajoute une.')];
+  return [seg, h('div', { class: 'mx-sum', id: 'nextSum' }, h('b', null, meurc(sum(up))), h('small', null, `à venir · ${E.pl(up.length, 'mission')} · ${E.nfmt(sum(up, m => m.days))} jours`)), byMonth(up, c, false)];
 };
 /* la fiche d'une mission : le montant et son état, l'itinéraire, les infos pratiques, le paiement une fois la facture partie, le net à déplier, puis le bouton de l'étape suivante */
 const missionView = id => liveSheet('Mission', (body, foot) => {
