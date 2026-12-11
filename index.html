@@ -85,8 +85,9 @@ html.locked .app{visibility:hidden}
 .st-t small{font-weight:400;font-size:13px;color:var(--ink-2)}.st-t small.bad{color:var(--crit)}
 .st-on{color:var(--ink-2);font-size:13px}
 .st-back{display:block;margin:4px 16px 10px;color:var(--ink-2);font-size:14px}
-.dacts .btn.sm.primary{background:var(--gold);color:var(--gold-ink);margin-left:auto}
-.dacts .chipbtn{margin-left:auto;color:var(--gold-text)}
+.dacts .btn.sm.primary{background:var(--gold);color:var(--gold-ink)}
+.dacts .chipbtn{color:var(--gold-text)}
+.dacts .dmain{height:46px;font-size:15.5px}
 #syncPill{position:fixed;z-index:60;bottom:calc(var(--nav-h) + var(--sab) + 12px);left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--card-2);color:var(--ink-2);font:500 12px/1.2 var(--font);border:1px solid var(--card-3);box-shadow:0 4px 16px rgba(0,0,0,.35);white-space:nowrap}
 #syncPill[hidden]{display:none}
 #loginBox{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
@@ -227,7 +228,9 @@ button.row:active,.row-m:active,.rrow:active,.mmain:active{opacity:.6}
 .ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--card-2);color:var(--gold-text)}
 .ico.off{color:var(--ink-3)}
 .dacts{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 14px}
-.dacts .btn{padding:0 11px}
+.dacts .btn{flex:1 1 0;padding:0 6px;justify-content:center;min-width:0;white-space:nowrap}
+.dacts .btn.dmain{flex-basis:100%}
+.hist-r{display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--card-2)}.hist-r:first-child{border-top:0}.hist-r .row-t{flex:1;min-width:0}.hist-r small{display:block;color:var(--ink-3);font-size:12.5px}.hist-r.undone{opacity:.45}
 .rrow{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:4px 16px;text-align:left}
 .ri{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--card-2);color:var(--gold-text)}
 .rrow .rt{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere}
@@ -1046,8 +1049,12 @@ const Store = (() => {
     if (!db) { emit(); return; }                              // démo : rien n'est enregistré
     pend[key].dirty = true; if (!pend[key].running) pump(key); else emit();
   };
-  const updateConfig = fn => { if (!guard()) return false; if (!S.config) S.config = E.defaults(E.today()).config; fn(S.config); saveDoc('config'); return true; };
-  const updateWealth = fn => { if (!guard()) return false; if (!S.wealth) S.wealth = E.defaults(E.today()).wealth; const r = fn(S.wealth); if (r && typeof r === 'object') S.wealth = r; saveDoc('wealth'); return true; };
+  /* l'historique : chaque geste garde l'état d'avant, pour pouvoir y revenir. Gardé sur l'appareil, 60 gestes. */
+  const J = { on: false, list: (() => { try { return JSON.parse(localStorage.getItem('cockpit.journal') || '[]'); } catch (e) { return []; } })() };
+  const jlog = ops => { if (!J.on || !ops.length) return; J.list.unshift({ at: new Date().toISOString(), ops }); J.list = J.list.slice(0, 60); try { localStorage.setItem('cockpit.journal', JSON.stringify(J.list)); } catch (e) { J.list = J.list.slice(0, 20); try { localStorage.setItem('cockpit.journal', JSON.stringify(J.list)); } catch (x) { /* plein : tant pis */ } } };
+  const jrow = (col, id) => { const r = (S[col] || []).find(x => x.id === id); return r ? E.clone(r) : null; };
+  const updateConfig = fn => { if (!guard()) return false; if (!S.config) S.config = E.defaults(E.today()).config; const was = J.on ? E.clone(S.config) : null; fn(S.config); if (was && JSON.stringify(was) !== JSON.stringify(S.config)) jlog([{ col: 'config', prev: was, next: E.clone(S.config) }]); saveDoc('config'); return true; };
+  const updateWealth = fn => { if (!guard()) return false; if (!S.wealth) S.wealth = E.defaults(E.today()).wealth; const was = J.on ? E.clone(S.wealth) : null; const r = fn(S.wealth); if (r && typeof r === 'object') S.wealth = r; if (was && JSON.stringify(was) !== JSON.stringify(S.wealth)) jlog([{ col: 'wealth', prev: was, next: E.clone(S.wealth) }]); saveDoc('wealth'); return true; };
 
   /* ----- les collections : un document par mission, par frais, par revenu annexe ----- */
   const makeCol = (name, valid, tidy) => {
@@ -1168,7 +1175,22 @@ const Store = (() => {
     online: () => { wakeAll(); if (meta.mode === 'demo') return; if (meta.mode === 'error' || meta.mode === 'nodb' || (meta.unsynced && waiting === 0)) { if (db) subscribe(); else init(); } },
     on: f => { subs.add(f); return () => subs.delete(f); }, set onError(f) { onError = f; },
     updateConfig, updateWealth, newId, replaceAll,
-    saveMission: m => C.missions.save(m), saveMissions: l => C.missions.saveAll(l), deleteMission: id => C.missions.remove(id), saveMove: m => C.moves.save(m), deleteMove: id => C.moves.remove(id),
+    saveMission: m => { const p = jrow('missions', m.id), ok = C.missions.save(m); if (ok) jlog([{ col: 'missions', id: m.id, prev: p, next: E.clone(m) }]); return ok; },
+    saveMissions: l => { const ps = l.map(m => jrow('missions', m.id)), ok = C.missions.saveAll(l); if (ok) jlog(l.map((m, i) => ({ col: 'missions', id: m.id, prev: ps[i], next: E.clone(m) }))); return ok; },
+    deleteMission: id => { const p = jrow('missions', id), ok = C.missions.remove(id); if (ok && p) jlog([{ col: 'missions', id, prev: p, next: null }]); return ok; },
+    saveMove: m => { const p = jrow('moves', m.id), ok = C.moves.save(m); if (ok) jlog([{ col: 'moves', id: m.id, prev: p, next: E.clone(m) }]); return ok; },
+    deleteMove: id => { const p = jrow('moves', id), ok = C.moves.remove(id); if (ok && p) jlog([{ col: 'moves', id, prev: p, next: null }]); return ok; },
+    journal: J,
+    /* revenir à l'état d'avant un geste ; le retour lui-même entre dans l'historique */
+    restore: (k, title) => {
+      const e = J.list[k]; if (!e || !guard()) return false; const back = [];
+      for (const o of e.ops.slice().reverse()) {
+        if (o.col === 'config' || o.col === 'wealth') { back.push({ col: o.col, prev: E.clone(S[o.col]), next: o.prev }); S[o.col] = o.col === 'config' ? E.tidyConfig(E.clone(o.prev)) : E.tidyWealth(E.clone(o.prev)); saveDoc(o.col); continue; }
+        const cur = jrow(o.col, o.id); back.push({ col: o.col, id: o.id, prev: cur, next: o.prev });
+        if (o.prev) C[o.col].save(E.clone(o.prev)); else if (cur) C[o.col].remove(o.id);
+      }
+      e.undone = true; J.on = true; jlog(back); if (J.list[0]) { J.list[0].title = title || ''; try { localStorage.setItem('cockpit.journal', JSON.stringify(J.list)); } catch (x) { /* plein */ } } return true;
+    },
   };
 })();
 
@@ -1833,9 +1855,9 @@ const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
     h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)), m.date <= c.today ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
-    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes · ${ptsOf(m.endNote).length}` : 'Notes') : null,
-      canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 15), 'Terminer')
-        : m.date <= c.today ? h('button', { type: 'button', class: 'btn sm chipbtn', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
+    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes ${ptsOf(m.endNote).length}` : 'Notes') : null,
+      canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary dmain', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 17), 'Terminer la mission')
+        : m.date <= c.today ? h('button', { type: 'button', class: 'btn sm chipbtn dmain', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
 };
 /* le net de la période : ce qu'il reste des revenus une fois l'URSSAF et les frais retirés. Replié, il tient en une ligne. */
 const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pad: true },
@@ -2107,7 +2129,7 @@ const swipe = (row, acts, right) => {
 const gearHint = () => { if (prefs.get('gearHint')) return; prefs.set('gearHint', '1'); setTimeout(() => toast('Glisse à droite : je l’ai. À gauche : modifier ou supprimer.', { icon: 'info', ms: 6500 }), 600); };
 const swHint = () => { if (prefs.get('swHint')) return; prefs.set('swHint', '1'); setTimeout(() => toast('Astuce : glisse une ligne vers la gauche pour la modifier ou la supprimer', { icon: 'info', ms: 6500 }), 600); };
 const openUrl = url => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };
-const delMission = m => { const prev = E.clone(m); if (!Store.deleteMission(m.id)) return; toast(m.noDay ? 'Revenu supprimé' : 'Mission supprimée', { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); };
+const delMission = async m => { if (!(await confirmDel(m))) return; const prev = E.clone(m); if (!Store.deleteMission(m.id)) return; toast(m.noDay ? 'Revenu supprimé' : 'Mission supprimée', { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); };
 const delMove = m => { const prev = E.clone(m); if (!Store.deleteMove(m.id)) return; toast('Supprimé', { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => Store.saveMove(prev) } }); };
 const missionRow = (m, c, week) => { swHint(); return swipe(missionRowBase(m, c, week), [
   m.place && !m.noDay ? { icon: 'send', label: 'Y aller', cls: 'nav', fn: () => openUrl(navUrl(m, c.set)) } : null,
@@ -2653,6 +2675,31 @@ const lookSheet = () => openSheet('Apparence', body => {
   draw();
 });
 
+/* ---------- Historique : les derniers gestes, et le retour à l'état d'avant l'un d'eux ---------- */
+const histLabel = e => {
+  const cfg = Store.S.config || {}, cn = id => (((cfg.clients || {})[id]) || {}).name || '', o = e.ops[0], r = o.prev || o.next || {}, back = '';
+  if (e.title != null) return Object.assign(histLabel(Object.assign({}, e, { title: undefined, ops: e.ops.map(x => Object.assign({}, x, { prev: x.next, next: x.prev })) })), { t: `Annulé : ${e.title || 'un geste'}` });
+  if (o.col === 'config') { const ch = k => JSON.stringify((o.prev || {})[k]) !== JSON.stringify((o.next || {})[k]); return { t: back + (ch('gear') ? 'Matériel modifié' : ch('clients') ? 'Donneurs d’ordre modifiés' : ch('declared') ? 'URSSAF modifiée' : 'Réglages modifiés'), s: '' }; }
+  if (o.col === 'wealth') return { t: back + 'Épargne modifiée', s: '' };
+  if (o.col === 'moves') { const f = r.type === 'frais', what = f ? `Frais ${r.category || ''}`.trim() : `Revenu ${r.source || ''}`.trim(), v = !o.prev ? (f ? 'ajouté' : 'ajouté') : !o.next ? 'supprimé' : 'modifié'; return { t: `${back}${what} ${v}`, s: `${E.eurc(r.amount)}${r.date ? ` · ${E.dShort(r.date)}` : ''}` }; }
+  const p = o.prev || {}, n = o.next || {}, rev = r.noDay;
+  let v = !o.prev ? (rev ? 'Revenu ajouté' : 'Mission ajoutée') : !o.next ? (rev ? 'Revenu supprimé' : 'Mission supprimée')
+    : n.paid && !p.paid ? 'Paiement reçu' : !n.paid && p.paid ? 'Paiement annulé' : n.invoiced && !p.invoiced ? 'Facture envoyée' : !n.invoiced && p.invoiced ? 'Facture annulée'
+    : n.prebilledOn && !p.prebilledOn ? 'Préfacturée' : n.validatedOn && !p.validatedOn ? 'Validée' : n.closed && !p.closed ? 'Mission terminée' : !n.closed && p.closed ? 'Mission rouverte'
+    : (n.endNote || '') !== (p.endNote || '') ? 'Compte rendu modifié' : 'Mission modifiée';
+  if (e.ops.length > 1) v = `${e.ops.length} missions : ${v.charAt(0).toLowerCase()}${v.slice(1)}`;
+  return { t: back + v, s: [cn(r.clientId), r.date ? E.dShort(r.date) : '', e.ops.length > 1 ? '' : E.eurc((o.next || o.prev).amount)].filter(Boolean).join(' · ') };
+};
+const historySheet = () => openSheet('Historique', body => {
+  const J = Store.journal, today = E.today();
+  const draw = () => body.replaceChildren(
+    h('p', { class: 'muted', style: { margin: '0 0 12px' } }, 'Tes derniers gestes sur ce téléphone. « Restaurer » remet l’élément comme il était juste avant.'),
+    J.list.length ? h('div', { class: 'card', id: 'histList' }, J.list.map((e, k) => { const l = histLabel(e), d = new Date(e.at), day = e.at.slice(0, 10) === today ? 'Aujourd’hui' : E.dShort(`${d.getFullYear()}-${E.pad(d.getMonth() + 1)}-${E.pad(d.getDate())}`);
+      return h('div', { class: 'hist-r' + (e.undone ? ' undone' : ''), 'data-hist': String(k) }, h('span', { class: 'row-t' }, h('b', null, l.t), h('small', null, [`${day} ${E.pad(d.getHours())}:${E.pad(d.getMinutes())}`, l.s].filter(Boolean).join(' · '))),
+        e.undone ? h('small', null, 'Restauré') : h('button', { type: 'button', class: 'btn sm', onclick: async () => { if (!(await confirmBox({ title: 'Restaurer ?', body: `« ${l.t} » sera annulé : l’élément revient à son état d’avant. Si tu l’as modifié depuis, ces modifications seront remplacées.`, ok: 'Restaurer' }))) return; if (Store.restore(k, l.t)) { toast('Restauré', { icon: 'check' }); draw(); } } }, 'Restaurer')); }))
+      : none('Rien pour l’instant. Tes prochains gestes s’afficheront ici.'));
+  draw();
+});
 /* ---------- Confidentialité : masquer les montants, code à l'ouverture, empreinte ---------- */
 const pinSheet = async change => { closeSheet(); const ok = await window.cockpitLock.choose(); if (ok) toast(change ? 'Code changé' : 'Code activé : il sera demandé à l’ouverture', { icon: 'lock' }); privacySheet(); };
 const privacySheet = () => openSheet('Confidentialité', async (body, foot) => {
@@ -2676,7 +2723,8 @@ const viewPlus = c => {
       rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
       rowBtn('saveOpen', 'wallet', 'Épargne', () => go('epargne'), null, eur(t.aside)),
       rowBtn('openGear', 'tool', 'Matériel', gearSheet, null, (gs => `${gs.own} / ${gs.total}`)(gearStats(c, E.clone(gearOf(c.cfg))))),
-      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : '')),
+      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : ''),
+      rowBtn('openHist', 'clock', 'Historique', historySheet, null, Store.journal.list.length ? String(Store.journal.list.length) : '')),
     sec('Réglages', null, card('setList',
       rowBtn('setGoal', 'target', 'Objectif mensuel', goalSheet, null, c.goal > 0 ? eur(c.goal) : 'Aucun'),
       rowBtn('setClients', 'user', 'Donneurs d’ordre', clientsSheet, null, String(nCl)),
@@ -2795,6 +2843,8 @@ const reportSheet = id => {
     })();
   });
 };
+const confirmDel = (m, n) => { const cl = ((Store.S.config || {}).clients || {})[m.clientId] || { name: '' }, what = m.noDay ? 'ce revenu' : 'cette mission';
+  return confirmBox({ title: n > 1 ? `Supprimer ${n} missions ?` : `Supprimer ${what} ?`, body: `${cl.name}${m.noDay ? '' : `, ${E.dShort(m.date)}`}, ${E.eurc(m.amount)}. Ses frais liés restent. Elle disparaît de tous tes appareils ; tu pourras la retrouver dans Plus → Historique.`, ok: 'Supprimer', danger: true }); };
 /* annuler « terminée » : la mission revient à son montant prévu ; validation et préfacture repartent de zéro. Les notes de fin restent. */
 const reopenMission = id => {
   const raw = Store.S.missions.find(x => x.id === id); if (!raw || !raw.closed || raw.paid || (raw.invoiced && !raw.noInv)) return false;
@@ -3128,7 +3178,7 @@ const missionSheet = init => {
         sInv, zInvOn,
         orig ? switchBtn('mPaid', 'Paiement reçu', d.paid, v => { d.paid = v; if (v && !E.okDate(d.paidOn)) { d.paidOn = due0 <= today ? due0 : today; fPaidOn.value = d.paidOn; } refresh(); }) : null,
         zPaidOn, zPay));
-    if (orig) add(foot, h('button', { class: 'btn danger icononly', type: 'button', id: 'mDelete', 'aria-label': 'Supprimer la mission', onclick: () => { const l = [orig].concat(d.scope === 'all' ? later : []); for (const m of l) if (!Store.deleteMission(m.id)) return; closeSheet(); toast(l.length > 1 ? `${l.length} missions supprimées` : 'Mission supprimée', { icon: 'trash', ms: 7000, action: { label: 'Annuler', fn: () => Store.saveMissions(l) } }); } }, icon('trash', 20)));
+    if (orig) add(foot, h('button', { class: 'btn danger icononly', type: 'button', id: 'mDelete', 'aria-label': 'Supprimer la mission', onclick: async () => { const l = [orig].concat(d.scope === 'all' ? later : []); if (!(await confirmDel(orig, l.length))) return; for (const m of l) if (!Store.deleteMission(m.id)) return; closeSheet(); toast(l.length > 1 ? `${l.length} missions supprimées` : 'Mission supprimée', { icon: 'trash', ms: 7000, action: { label: 'Annuler', fn: () => Store.saveMissions(l) } }); } }, icon('trash', 20)));
     add(foot, h('button', { class: 'btn primary', type: 'button', id: 'mSave', onclick: save }, orig ? 'Enregistrer' : 'Ajouter'));
     if (!orig && d.clientId) pickClient(d.clientId); else refresh();
     if (init.phrase) markDirty();   // une saisie dictée ne se perd pas sur un geste de travers
@@ -3447,6 +3497,7 @@ const boot = () => {
   /* un nouveau jour : l'écran resté ouvert sur le mois en cours passe au mois suivant avec lui */
   const tick = () => { const t = E.today(); if (t !== ui.day) { if (ui.ym === E.monthOf(ui.day)) ui.ym = E.monthOf(t); if (ui.uy === ui.day.slice(0, 4)) ui.uy = t.slice(0, 4); ui.day = t; render(); } else if (ui.view === 'accueil' && !document.hidden && !$('#sheet').open) render(); };   // l'accueil suit l'heure : la prochaine mission change en cours de journée
   setInterval(tick, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { Store.journal.on = true; }, { once: true, capture: true }));
   route(); Store.init(); loadCaps();
 };
 boot();
