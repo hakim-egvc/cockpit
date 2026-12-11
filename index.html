@@ -2755,11 +2755,11 @@ const notesSheet = id => {
 };
 /* le compte rendu : des notes, et un destinataire réglé sur le donneur d'ordre */
 const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return cl && cl.reportEmail && String(m.endNote || '').trim() ? cl : null; };
-const cleanNotes = t => String(t || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean).map((x, i) => `${i + 1}. ${x.charAt(0).toUpperCase()}${x.slice(1)}${/[.!?:]$/.test(x) ? '' : '.'}`).join('\n');
+const cleanNotes = t => String(t || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean).map(x => `- ${x.charAt(0).toUpperCase()}${x.slice(1)}${/[.!?:]$/.test(x) ? '' : '.'}`).join('\n');
 const reportMail = (m, cl, points) => {
   const tu = cl.reportTu !== false, who = cl.reportName ? ` ${cl.reportName}` : '', place = spotOf(m) || m.place || '', late = new Date().getHours() >= 17;
   const subject = `Compte rendu de mission – ${place || cl.name} – ${m.date.slice(8, 10)}/${m.date.slice(5, 7)}`;
-  const body = `Bonjour${who},\n\nVoici le compte rendu de la mission du ${E.WDL[E.dow(m.date)]} ${E.dLong(m.date)}${place ? ` au ${place}` : ''} :\n\n${points}\n\n${tu ? 'Tu trouveras' : 'Vous trouverez'} les photos en pièce jointe.\n\n${late ? 'Bonne soirée' : 'Bonne journée'},\nHakim El Ghazouani`;
+  const body = `${late ? 'Bonsoir' : 'Bonjour'}${who},\n\nVoici le compte rendu de la mission${place ? ` au ${place}` : ''} :\n\n${points}\n\n${tu ? 'Je t’envoie les photos en PJ.\nJe reste à disposition si tu as besoin d’infos supplémentaires.' : 'Je vous envoie les photos en PJ.\nJe reste à disposition si vous avez besoin d’informations supplémentaires.'}\n\n${late ? 'Bonne soirée' : 'Bonne journée'},\n\nHakim`;
   return { subject, body, href: `mailto:${cl.reportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` };
 };
 const reportSheet = id => {
