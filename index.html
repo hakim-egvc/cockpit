@@ -73,6 +73,15 @@
 .steps p{margin:0 0 10px;line-height:1.45}.steps p:last-child{margin:0}
 .input.pin{font-size:24px;letter-spacing:.5em;text-align:center}
 html.locked .app{visibility:hidden}
+.card.stepper{display:flex;flex-direction:column;align-items:stretch;padding:6px 0}
+.st-r{display:flex;align-items:center;gap:12px;padding:10px 16px;color:var(--ink-3)}
+.st-r .st-d{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--card-3);display:flex;align-items:center;justify-content:center}
+.st-r.on{color:var(--ink)}.st-r.on .st-d{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.st-r.cur{color:var(--ink)}.st-r.cur .st-d{border-color:var(--gold)}
+.st-t{flex:1;display:flex;flex-direction:column;gap:2px;font-size:15px;font-weight:500}
+.st-t small{font-weight:400;font-size:13px;color:var(--ink-2)}.st-t small.bad{color:var(--crit)}
+.st-on{color:var(--ink-2);font-size:13px}
+.st-back{display:block;margin:4px 16px 10px;color:var(--ink-2);font-size:14px}
 #syncPill{position:fixed;z-index:60;bottom:calc(var(--nav-h) + var(--sab) + 12px);left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--card-2);color:var(--ink-2);font:500 12px/1.2 var(--font);border:1px solid var(--card-3);box-shadow:0 4px 16px rgba(0,0,0,.35);white-space:nowrap}
 #syncPill[hidden]{display:none}
 #loginBox{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
@@ -882,7 +891,7 @@ const E = (() => {
     for (const k of ['start', 'end']) if (k in m && !isTime(m[k])) delete m[k];
     for (const k of ['validatedOn', 'prebilledOn']) if (k in m && !isDate(m[k])) delete m[k];
     if (m.geo) { const la = num(m.geo.lat), lo = num(m.geo.lon); if (m.place && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo)) m.geo = { lat: la, lon: lo }; else delete m.geo; }
-    for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
+    for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120], ['endNote', 600]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
     /* fin de mission validée : le prévu (montant, heures) reste gardé, le montant devient le réel */
     if (m.closed === true && m.plan && typeof m.plan === 'object') { const ps = m.plan.start, pe = m.plan.end; m.plan = { amount: Math.max(0, Math.min(MAXN, num(m.plan.amount))), hours: Math.max(0, Math.min(744, num(m.plan.hours))) }; if (isTime(ps)) m.plan.start = ps; if (isTime(pe)) m.plan.end = pe; for (const k of ['realStart', 'realEnd']) if (k in m && !isTime(m[k])) delete m[k]; m.realH = Math.max(0, Math.min(744, num(m.realH))); m.hRate = Math.max(0, Math.min(MAXN, num(m.hRate))); if (!isDate(m.closedOn)) delete m.closedOn; }
     else { delete m.closed; delete m.plan; delete m.realH; delete m.hRate; delete m.closedOn; delete m.extraNote; delete m.realStart; delete m.realEnd; }
@@ -1962,7 +1971,7 @@ const RELANCE_J = 7;   // sans validation 7 jours après la fin : relancer le ch
 const statusOf = (m, today) => {
   if (m.paid) return { k: 'paid', label: 'Reçu', tone: 'good' };
   if (!m.invoiced && m.done && m.steps) {   // fin de mission (horaires réels), puis validation par le chef de projet, puis préfacture, puis facture
-    if (toClose(m)) return { k: 'close', label: 'Fin de mission', tone: 'gold' };
+    if (!m.closed) return toClose(m) ? { k: 'close', label: 'Fin de mission', tone: 'gold' } : { k: 'plan', label: 'En cours', tone: '' };
     if (!m.validatedOn) return E.addDays(m.endOn, RELANCE_J) <= today ? { k: 'relance', label: 'À relancer', tone: 'bad' } : { k: 'valid', label: 'À valider', tone: 'gold' };
     if (!m.prebilledOn) return { k: 'prebill', label: 'À préfacturer', tone: 'gold' };
   }
@@ -2070,7 +2079,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
   const line = x => kv(x.type === 'frais' ? x.category : x.source, x.type === 'frais' ? neg(x.amount) : '+ ' + E.eurc(x.amount), { onclick: () => moveSheet({ id: x.id, missionId: m.id }) });
   const edit = () => (m.noDay ? revenueSheet({ id: m.id }) : missionSheet({ id: m.id }));
   add(body, h('div', { class: 'mv-head' }, h('div', { class: 'mv-who' }, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), h('b', null, cl.name)),
-      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'Fin de mission') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
+      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'Fin de mission') : st.k === 'plan' && m.date <= c.today && !m.closed && !m.noDay ? h('span', { class: 'chip', id: 'vStatus' }, 'En cours') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
     h('div', { class: 'card mv-info', id: 'vInfo' },
       m.noDay ? null : h('div', { class: 'mv-r' }, icon('calendar', 20), h('div', null, h('b', null, end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
         h('small', null, hrs ? (per > 0 ? `${hrs} · ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : 'Horaires à préciser'))),
@@ -2084,14 +2093,15 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
-    m.steps && m.done && !m.invoiced && !need ? h('div', { class: 'card pad', id: 'vSteps' }, kv('Validation', m.validatedOn ? `Validée le ${dateYear(m.validatedOn, c.today)}` : st.k === 'relance' ? h('span', { class: 'bad' }, `À relancer : fin le ${dateYear(m.endOn, c.today)}`) : `Attendue avant le ${dateYear(E.addDays(m.endOn, RELANCE_J), c.today)}`), kv('Préfacture', m.prebilledOn ? `Faite le ${dateYear(m.prebilledOn, c.today)}` : 'À faire')) : null,
+    missionSteps(m, c),
+    m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Notes de fin de mission'), h('p', { class: 'mv-desc' }, m.endNote)) : null,
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
     fold('fMission', 'Net', { v: E.eurc(net), pad: true }, kv('Montant', E.eurc(a)), kv(`URSSAF, ${E.nfmt(c.set.urssafRate)} %`, neg(E.r2(a * c.rate))), f.map(line), r.map(line), total > 0 ? kv('Net par heure', E.eurc(net / total), { id: 'mPerHour' }) : null),
     m.noDay ? null : h('div', { class: 'sheet-links' }, link('vFrais', 'Ajouter des frais', () => fraisSheet({ missionId: m.id, back: true }))));
   add(foot, h('button', { class: 'btn', type: 'button', id: 'vEdit', onclick: () => missionSheet({ id: m.id }) }, icon('edit', 17), 'Modifier'),
-    need ? h('button', { class: 'btn primary', type: 'button', id: 'vClose', onclick: () => closeMission(m.id) }, icon('check', 17), 'Valider la fin')
+    canFinish(m, c.today) ? h('button', { class: 'btn primary', type: 'button', id: 'vClose', onclick: () => closeMission(m.id) }, icon('check', 17), 'Mission terminée')
       : ['valid', 'relance', 'prebill', 'todo', 'sent', 'late', 'check'].includes(st.k) ? h('button', { class: 'btn primary', type: 'button', id: 'vNext', onclick: () => advance(m.id) }, { valid: 'Validée', relance: 'Validée', prebill: 'Préfacturée', todo: 'Facture envoyée' }[st.k] || 'Paiement reçu') : null);
 });
 ICONS.phone = '<path d="M6 4h3.500l1.500 4.500-2 1.500a11 11 0 0 0 5 5l1.500-2 4.500 1.500V18a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2z"/>';
@@ -2647,6 +2657,41 @@ const adjusted = m => { const a = adjOf(m); return a && Math.abs(a.delta) >= 0.0
 const signEur = v => (v < -0.004 ? '− ' : '+ ') + E.eurc(Math.abs(v));
 /* terminée : jour passé, ou le jour même une fois l'heure de fin passée (18 h sans horaires) */
 const finished = m => { const end = E.missionEnd(m), t = E.today(); if (end !== t) return end < t; const n = new Date(), now = `${E.pad(n.getHours())}:${E.pad(n.getMinutes())}`; return now >= (E.isTime(m.end) && !(E.isTime(m.start) && m.end < m.start) ? m.end : '18:00'); };
+/* Les étapes d'une mission, pour tous les donneurs d'ordre : terminée, [validée, préfacturée si le donneur d'ordre l'exige], facturée, payée.
+   On avance d'un geste, on peut revenir d'une étape. */
+const stepsOf = m => {
+  const l = [];
+  if (!m.noDay) l.push({ k: 'closed', label: 'Mission terminée', on: m.closed ? (m.closedOn || m.date) : '' });
+  if (m.steps) l.push({ k: 'validated', label: 'Validée par le chef de projet', on: m.validatedOn || '' }, { k: 'prebilled', label: 'Préfacturée', on: m.prebilledOn || '' });
+  if (!m.noInv) l.push({ k: 'invoiced', label: 'Facture envoyée', on: m.invoiced ? (m.invoicedOn || 'x') : '' });
+  l.push({ k: 'paid', label: 'Payée', on: m.paid ? (m.paidOn || 'x') : '' });
+  /* une étape suivante faite vaut pour les précédentes (missions saisies avant les étapes) */
+  for (let i = l.length - 2; i >= 0; i--) if (l[i + 1].on && !l[i].on) l[i].on = 'x';
+  return l;
+};
+const canFinish = (m, today) => !m.noDay && !m.closed && !m.paid && !(m.invoiced && !m.noInv) && m.date <= today;
+const stepBack = id => {
+  const raw = Store.S.missions.find(x => x.id === id), c = context(), m = c.s.missions.find(x => x.id === id); if (!raw || !m) return;
+  const prev = E.clone(raw), done = stepsOf(m).filter(x => x.on), last = done[done.length - 1]; if (!last) return;
+  const nx = Object.assign({}, raw); let msg;
+  if (last.k === 'paid') { Object.assign(nx, { paid: false, paidOn: '', unpaid: m.due <= c.today }); if ('billedAmt' in raw) nx.amount = E.num(raw.billedAmt); delete nx.billedAmt; delete nx.gapNote; msg = m.noInv ? 'Retour à : mission terminée' : 'Retour à : facture envoyée'; }
+  else if (last.k === 'invoiced') { nx.invoiced = false; delete nx.invoicedOn; nx.unpaid = false; msg = m.steps ? 'Retour à : préfacturée' : 'Retour à : mission terminée'; }
+  else if (last.k === 'prebilled') { delete nx.prebilledOn; msg = 'Retour à : validée'; }
+  else if (last.k === 'validated') { delete nx.validatedOn; msg = 'Retour à : mission terminée'; }
+  else { if (raw.plan) nx.amount = E.num(raw.plan.amount); for (const k of ['closed', 'closedOn', 'plan', 'realH', 'hRate', 'extraNote', 'realStart', 'realEnd']) delete nx[k]; msg = 'Mission rouverte'; }
+  if (!Store.saveMission(nx)) return;
+  toast(msg, { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
+};
+const missionSteps = (m, c) => {
+  const l = stepsOf(m), next = l.findIndex(x => !x.on), any = l.some(x => x.on), sk = statusOf(m, c.today).k;
+  if (!any && !canFinish(m, c.today)) return null;
+  return h('div', { class: 'card stepper', id: 'vSteps' },
+    l.map((x, i) => h('div', { class: 'st-r' + (x.on ? ' on' : i === next ? ' cur' : ''), 'data-step': x.k },
+      h('span', { class: 'st-d', 'aria-hidden': 'true' }, x.on ? icon('check', 13) : null),
+      h('span', { class: 'st-t' }, x.label, x.k === 'validated' && i === next && m.closed ? h('small', { class: sk === 'relance' ? 'bad' : null }, sk === 'relance' ? 'À relancer' : `Avant le ${E.dNum(E.addDays(m.endOn, RELANCE_J))}`) : null),
+      h('small', { class: 'st-on' }, x.on && x.on !== 'x' ? E.dNum(x.on) : ''))),
+    any ? h('button', { type: 'button', class: 'link st-back', id: 'vBack', onclick: () => stepBack(m.id) }, '← Revenir à l’étape précédente') : null);
+};
 const toClose = m => !!m && !m.noDay && !!m.done && !m.closed && !m.paid && (m.noInv || !m.invoiced) && finished(m);
 const priceTag = (a, id) => h('span', { class: 'adj', id }, h('s', null, E.eurc(a.was)), h('i', { 'aria-hidden': 'true' }, '→'), h('small', { class: a.delta < 0 ? 'bad' : 'good' }, `(${signEur(a.delta)})`));
 const adjText = a => {
@@ -2665,7 +2710,7 @@ const closeMission = id => {
   const raw = Store.S.missions.find(x => x.id === id); if (!raw || raw.noDay) return;
   const cfg = Store.S.config || {}, cl = Object.assign({ name: 'Donneur supprimé' }, (cfg.clients || {})[raw.clientId]), again = raw.closed === true && !!raw.plan;
   const was = again ? E.num(raw.plan.amount) : E.num(raw.amount), nd = E.missionDays(raw).length, t = v => (E.isTime(v) ? v : '');
-  const d = { ps: t(again ? raw.plan.start : raw.start), pe: t(again ? raw.plan.end : raw.end), rs: '', re: '', rate: '', amount: '', note: raw.extraNote || '' };
+  const d = { ps: t(again ? raw.plan.start : raw.start), pe: t(again ? raw.plan.end : raw.end), rs: '', re: '', rate: '', amount: '', note: raw.extraNote || '', endNote: raw.endNote || '' };
   d.rs = t(again ? raw.realStart : '') || d.ps; d.re = t(again ? raw.realEnd : '') || d.pe;
   const forfait = !paysExtra(cl), base = baseH(cl) * E.num(raw.days || 1);
   const hrs = (s, e) => E.dayMinutes({ start: s, end: e }) / 60 * nd, phOf = () => hrs(d.ps, d.pe) || base, rhOf = () => hrs(d.rs, d.re);
@@ -2675,7 +2720,7 @@ const closeMission = id => {
   const calcAmount = () => { const ph = phOf(), rh = rhOf(), r = calc(d.rate); return ph > 0 && rh > 0 && r > 0 ? Math.max(0, E.r2(was + (rh - ph) * r)) : was; };
   let amtTouched = again && Math.abs(E.num(raw.amount) - calcAmount()) > 0.01;
   d.amount = E.nfmt(amtTouched ? raw.amount : calcAmount());
-  openSheet(again ? 'Corriger les horaires' : 'Valider la fin', (body, foot) => {
+  openSheet(again ? 'Corriger la fin de mission' : 'Mission terminée', (body, foot) => {
     const tIn = (idn, key, on) => { const f = h('input', { class: 'input', type: 'time', id: idn, value: d[key] }), ev = () => { d[key] = t(f.value); markDirty(); if (on) on(); refresh(); }; f.addEventListener('input', ev); f.addEventListener('change', ev); return f; };
     const num = (idn, key, ph, on) => h('input', { class: 'input', id: idn, inputmode: 'decimal', autocomplete: 'off', maxlength: 9, placeholder: ph, value: d[key], oninput: e => { d[key] = e.target.value; markDirty(); if (on) on(); refresh(); } });
     const onPlan = () => { if (!rateTouched) { const r = autoRate(); d.rate = r > 0 ? E.nfmt(r) : ''; fRate.value = d.rate; } };
@@ -2705,7 +2750,8 @@ const closeMission = id => {
         forfait ? h('div', { class: 'hint', id: 'cForfait' }, `${cl.name} ne paie pas les heures sup : le montant ne bouge pas. Si c’est exceptionnellement accordé (ex. une campagne au-dessus du forfait), tape le tarif convenu.`) : null),
       zRes,
       h('div', { class: 'field', style: { marginTop: '16px' } }, h('label', { for: 'cAmt' }, 'Montant final (€)'), fAmt, bAuto, eErr),
-      h('div', { class: 'field' }, h('label', { for: 'cNote' }, 'Motif, pour la facture'), fNote));
+      h('div', { class: 'field' }, h('label', { for: 'cNote' }, 'Motif d’un changement de montant (pour la facture)'), fNote),
+      h('div', { class: 'field' }, h('label', { for: 'cEndNote' }, 'Notes de fin de mission'), h('textarea', { class: 'input', id: 'cEndNote', rows: 3, maxlength: 600, placeholder: 'Ce qui a été fait, problème rencontré, à prévoir la prochaine fois…', oninput: e => { d.endNote = e.target.value; markDirty(); } }, d.endNote)));
     const save = () => {
       const now = calc(d.amount), r = calc(d.rate);
       if (setErr(eErr, fAmt, Number.isFinite(now) ? amountErr(now, 'Indique le montant final.') : 'Montant illisible.')) { fAmt.focus(); return; }
@@ -2714,14 +2760,15 @@ const closeMission = id => {
       const m = Object.assign({}, raw, { amount: E.r2(now), closed: true, closedOn: E.today(), plan, realH: rhOf(), hRate: Math.max(0, r) });
       if (d.rs) m.realStart = d.rs; else delete m.realStart; if (d.re) m.realEnd = d.re; else delete m.realEnd;
       const note = d.note.trim().slice(0, 120); if (note) m.extraNote = note; else delete m.extraNote;
+      const en = d.endNote.trim().slice(0, 600); if (en) m.endNote = en; else delete m.endNote;
       if (!m.invoiced && !m.paid) m.payDate = dueOf(cfg, m, E.today());
       if (!Store.saveMission(m)) return;
       closeSheet(); const dv = E.r2(m.amount - was);
-      toast(Math.abs(dv) >= 0.005 ? `Mission validée : ${E.eurc(m.amount)} (${signEur(dv)})` : 'Mission validée, montant inchangé', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
+      toast(Math.abs(dv) >= 0.005 ? `Mission terminée : ${E.eurc(m.amount)} (${signEur(dv)})` : 'Mission terminée', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
     };
     [fRate, fAmt, fNote].forEach(f => f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } }));
     if (again && !raw.invoiced) add(foot, h('button', { class: 'btn', type: 'button', id: 'cUndo', onclick: () => { const prev = E.clone(raw), m = Object.assign({}, raw, { amount: was }); for (const k of ['closed', 'closedOn', 'plan', 'realH', 'hRate', 'extraNote', 'realStart', 'realEnd']) delete m[k]; if (!Store.saveMission(m)) return; closeSheet(); toast('Validation retirée', { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); } }, 'Retirer'));
-    add(foot, h('button', { class: 'btn primary', type: 'button', id: 'cSave', onclick: save }, icon('check', 17), again ? 'Enregistrer' : 'Valider'));
+    add(foot, h('button', { class: 'btn primary', type: 'button', id: 'cSave', onclick: save }, icon('check', 17), again ? 'Enregistrer' : 'Terminer la mission'));
     refresh();
   });
 };
