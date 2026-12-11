@@ -509,6 +509,7 @@ dialog .toasts{position:static;padding:6px 16px}
 .adj{display:inline-flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap}.adj s{color:var(--crit);text-decoration-color:var(--crit)}.adj i,.cr-v i{font-style:normal;color:var(--ink-3)}
 .vh-a b.good{color:var(--good)}.vh-a b.bad{color:var(--crit)}
 .closecall{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 12px;text-align:left;color:var(--gold-text);border:1px solid color-mix(in srgb,var(--gold) 40%,transparent)}.closecall b{display:block;font:500 15px/1.3 var(--font)}.closecall small{display:block;font-size:13px;color:var(--ink-2)}
+.closecall.plain{color:var(--ink);border-color:var(--card-3)}
 #vClosed{margin-bottom:12px}
 .closeres{display:flex;align-items:center;justify-content:space-between;gap:12px}.cr-l{font-size:14px;color:var(--ink-2)}.cr-v{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;font-variant-numeric:tabular-nums}
 .cr-v s{color:var(--crit);text-decoration-color:var(--crit);font-size:16px}.cr-v svg{color:var(--ink-3)}.cr-v b{font:600 22px/1.15 var(--font);letter-spacing:-.01em}.cr-v b.good,.cr-v small.good{color:var(--good)}.cr-v b.bad,.cr-v small.bad{color:var(--crit)}.cr-v small{font-size:14px;color:var(--ink-2)}
@@ -2145,15 +2146,15 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
         m.place ? navLink(m, c.set) : null),
       m.contact || m.phone ? h('div', { class: 'mv-r' }, icon('user', 20), h('div', null, h('b', null, m.contact || m.phone), m.contact && m.phone ? h('small', null, m.phone) : null), telLink(m)) : null,
       m.desc ? h('div', { class: 'mv-r mv-top' }, icon('info', 20), h('div', null, h('p', { class: 'mv-desc' }, m.desc))) : null),
+    m.noDay ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
+      h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('plus', 16), 'Ajouter un point'), m.closed && reportOf(m, c.cfg) ? h('button', { class: 'btn sm primary', type: 'button', id: 'vReport', onclick: () => reportSheet(m.id) }, icon('send', 16), `Compte rendu à ${reportOf(m, c.cfg).reportName || 'envoyer'}`) : null))
+      : m.date <= c.today ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('list', 18), h('span', null, h('b', null, 'Notes du compte rendu'), h('small', null, 'Ajoute un point à chaque remarque'))) : null,
     need ? h('button', { type: 'button', class: 'card pad closecall', id: 'vCloseCall', onclick: () => closeMission(m.id) }, icon('clock', 18), h('span', null, h('b', null, 'Mission terminée : valide les vraies heures'), h('small', null, 'Le montant se met à jour, heures sup comprises'))) : null,
     vc ? h('div', { class: 'card pad', id: 'vClosed' }, kv('Prévu', vc.pT || (vc.ph > 0 ? E.durText(vc.ph) : '–')), vc.rh > 0 ? kv('Réel', (vc.rT || E.durText(vc.rh)) + (vc.dh > 0.004 ? ` (+ ${E.durText(vc.dh)})` : vc.dh < -0.004 ? ` (− ${E.durText(-vc.dh)})` : '')) : null,
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
     missionSteps(m, c),
-    m.noDay ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
-      h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('edit', 16), 'Modifier'), m.closed && reportOf(m, c.cfg) ? h('button', { class: 'btn sm primary', type: 'button', id: 'vReport', onclick: () => reportSheet(m.id) }, icon('send', 16), `Compte rendu à ${reportOf(m, c.cfg).reportName || 'envoyer'}`) : null))
-      : m.date <= c.today ? h('div', { class: 'sheet-links' }, link('vNotes', 'Ajouter un point au compte rendu', () => notesSheet(m.id))) : null,
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
