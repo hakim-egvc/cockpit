@@ -85,6 +85,8 @@ html.locked .app{visibility:hidden}
 .st-t small{font-weight:400;font-size:13px;color:var(--ink-2)}.st-t small.bad{color:var(--crit)}
 .st-on{color:var(--ink-2);font-size:13px}
 .st-back{display:block;margin:4px 16px 10px;color:var(--ink-2);font-size:14px}
+.dacts .btn.sm.primary{background:var(--gold);color:var(--gold-ink);margin-left:auto}
+.dacts .chipbtn{margin-left:auto;color:var(--gold-text)}
 #syncPill{position:fixed;z-index:60;bottom:calc(var(--nav-h) + var(--sab) + 12px);left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--card-2);color:var(--ink-2);font:500 12px/1.2 var(--font);border:1px solid var(--card-3);box-shadow:0 4px 16px rgba(0,0,0,.35);white-space:nowrap}
 #syncPill[hidden]{display:none}
 #loginBox{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
@@ -1795,8 +1797,10 @@ const todoRows = l => l.map(t => h('div', Object.assign({ class: 'row todo' }, t
 const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
-    h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)))),
-    h('div', { class: 'dacts' }, m.place ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais')));
+    h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)), m.date <= c.today ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
+    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'),
+      canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 15), 'Terminer')
+        : m.date <= c.today ? h('button', { type: 'button', class: 'btn sm chipbtn', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
 };
 /* le net de la période : ce qu'il reste des revenus une fois l'URSSAF et les frais retirés. Replié, il tient en une ligne. */
 const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pad: true },
@@ -1805,11 +1809,11 @@ const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pa
   kv('Frais', hidden$() ? MASK : neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
 /* ---------- Accueil : les revenus de la période, la mission du jour (ou la prochaine) ; le reste se déplie ---------- */
 const viewAccueil = c => {
-  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = up.filter(m => m.date <= c.today), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
+  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = c.s.missions.filter(m => !m.noDay && m.date <= c.today && E.missionEnd(m) >= c.today).sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
   return [periodBar('full', c),
     hero({ id: 'heroNum', key: p.key, label: 'CA', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
     h('div', { class: 'folds' }, netFold(M, p)),
-    head.length ? sec(now.length ? 'Aujourd’hui' : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
+    head.length ? sec(now.length ? (now.length > 1 ? 'Missions du jour' : 'Mission en cours') : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
       td.length ? fold('fTodo', 'À faire', { n: td.length, hot: true }, todoRows(td)) : null,
       rest.length ? fold('fNext', 'Prochaines missions', { n: rest.length }, rest.slice(0, 5).map(m => missionRow(m, c)), rest.length > 5 ? h('div', { class: 'fold-foot' }, link('nextAll', 'Tout voir au planning', () => go('planning', () => { ui.ym = E.monthOf(rest[0].date); }))) : null) : null)];
