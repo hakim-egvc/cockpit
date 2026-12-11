@@ -423,6 +423,18 @@ dialog .toasts{position:static;padding:6px 16px}
 .toast a{display:inline-flex;align-items:center}
 @keyframes toast-in{from{opacity:0;transform:translateY(12px)}}
 #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:10000}
+.win{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:24px;animation:winIn .25s ease-out}
+.win-c{background:var(--card);border-radius:24px;padding:30px 24px 22px;width:100%;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4);animation:winPop .4s cubic-bezier(.2,1.4,.4,1)}
+.win-i{width:58px;height:58px;border-radius:50%;background:var(--gold);color:var(--gold-ink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px}
+.win-t{font-size:15px;color:var(--ink-2);margin:0}
+.win-a{font-size:44px;font-weight:700;color:var(--good);margin:4px 0 2px;letter-spacing:-.02em}
+.win-s{font-size:13px;color:var(--ink-3);margin:0 0 18px}
+.win-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
+.win-g div{background:var(--card-2);border-radius:14px;padding:10px 8px}
+.win-g b{display:block;font-size:18px}
+.win-g small{color:var(--ink-3);font-size:11.5px}
+.win-b{display:flex;gap:8px}.win-b .btn{flex:1}
+@keyframes winIn{from{opacity:0}}@keyframes winPop{from{transform:scale(.85);opacity:0}}
 .skel{padding:40px 4px;color:var(--ink-2)}
 .skel h1{margin-bottom:6px;font:600 24px/1.2 var(--font);color:var(--ink)}
 .skel .btn{margin-top:16px}
@@ -1619,7 +1631,7 @@ const billing = c => {
   for (const cl of E.clientList(c.cfg)) {
     const mode = E.invoiceMode(cl); if (mode === 'none') continue;
     const open = c.s.missions.filter(m => m.clientId === cl.id && !m.invoiced && !m.paid).sort(byDate); if (!open.length) continue;
-    const done = open.filter(m => m.done || m.noDay), b = { cl, mode, pick: done, next: open.filter(m => !done.includes(m)), sendOn: '', late: false, ready: done.length > 0 };
+    const done = open.filter(m => (m.done || m.noDay) && (!m.steps || !!m.prebilledOn)), b = { cl, mode, pick: done, next: open.filter(m => !done.includes(m)), sendOn: '', late: false, ready: done.length > 0 };
     if (mode === 'monthly') {
       const prev = open.filter(m => billYm(m) <= c.cur);
       if (prev.length) { b.pick = prev; b.next = open.filter(m => !prev.includes(m)); b.ready = true; } else b.ready = false;   // le mois n'est pas fini : pas encore l'heure de la facture
@@ -1776,11 +1788,30 @@ const navLink = (place, set) => {
 const telOf = m => String((m && m.phone) || '').replace(/[^\d+]/g, '');
 /* si l'appel ne part pas, le numéro s'affiche, prêt à copier */
 const telLink = m => { const tel = telOf(m); return tel ? h('a', { class: 'btn sm', href: 'tel:' + tel, 'data-tel': tel, 'aria-label': `Appeler ${m.contact || m.phone}`, onclick: () => ifStill(() => toast(String(m.phone).trim(), { icon: 'phone', ms: 9000, action: { label: 'Copier', fn: () => copyText(tel, 'Numéro copié') } })) }, icon('phone', 15), 'Appeler') : null; };
+/* une étape d'un geste pour plusieurs missions (validées, préfacturées), avec annulation */
+const stepAll = (ids, key, word) => {
+  const c = context(), raws = Store.S.missions.filter(m => ids.includes(m.id) && !m[key]), prev = raws.map(m => E.clone(m)); if (!raws.length) return;
+  if (!Store.saveMissions(raws.map(m => Object.assign({}, m, { [key]: c.today })))) return;
+  if ($('#sheet').open) closeSheet();
+  toast(raws.length > 1 ? `${raws.length} missions ${word}s` : `Mission ${word}`, { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMissions(prev) } });
+};
+/* préfacture : le cumul des missions validées par le chef de projet et pas encore préfacturées */
+const prebillSheet = cid => {
+  const c = context(), l = c.s.missions.filter(m => m.clientId === cid && statusOf(m, c.today).k === 'prebill').sort(byDate), cl = clientOf(c, cid); if (!l.length) return;
+  openSheet(`Préfacture ${cl.name}`, (body, foot) => {
+    add(body, h('div', { class: 'list' }, kv('À préfacturer', E.eurc(sum(l)), { total: true, id: 'preTotal', sub: E.pl(l.length, 'mission validée', 'missions validées') }), l.map(m => missionRow(m, c))),
+      h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'preCopy', onclick: () => copyText(recapText(cl, l), 'Récap copié') }, icon('copy', 18), 'Copier le récap')));
+    add(foot, h('button', { class: 'btn primary', type: 'button', id: 'preDone', onclick: () => stepAll(l.map(m => m.id), 'prebilledOn', 'préfacturée') }, icon('check', 18), 'Préfacturées'));
+  });
+};
 /* à faire : les factures à envoyer, l'URSSAF des mois passés, les paiements en retard. Rien à faire : le bloc disparaît. */
 const todos = c => {
   const out = [], tc = new Map();
   for (const m of c.s.missions.filter(toClose).sort(byDate)) { let l = tc.get(m.clientId); if (!l) tc.set(m.clientId, l = []); l.push(m); }
   for (const [cid, l] of tc) { const cl = clientOf(c, cid); out.push({ icon: 'clock', title: `Valider ${l.length > 1 ? `${l.length} missions` : 'la mission'} ${cl.name}`, sub: l.length === 1 ? `${E.dShort(l[0].date)}${spotOf(l[0]) ? `, ${spotOf(l[0])}` : ''} : vraies heures` : `du ${E.dNum(l[0].date)} au ${E.dNum(l[l.length - 1].date)} : vraies heures`, btn: 'validée comme prévu', act: () => closeAsPlanned(l.map(m => m.id)), open: () => closeMission(l[0].id), row: { 'data-close': cid }, on: { 'data-closed': cid } }); }
+  const byCl = k => { const g = new Map(); for (const m of c.s.missions.filter(m => statusOf(m, c.today).k === k).sort(byDate)) { let l = g.get(m.clientId); if (!l) g.set(m.clientId, l = []); l.push(m); } return g; };
+  for (const [cid, l] of byCl('relance')) { const cl = clientOf(c, cid); out.push({ icon: 'alert', title: `Relancer ${cl.name} pour la validation`, sub: `${E.pl(l.length, 'mission')} sans validation après ${RELANCE_J} jours`, bad: true, btn: 'validée', act: () => stepAll(l.map(m => m.id), 'validatedOn', 'validée'), open: () => missionView(l[0].id), row: { 'data-relance': cid }, on: { 'data-validated': cid } }); }
+  for (const [cid, l] of byCl('prebill')) { const cl = clientOf(c, cid); out.push({ icon: 'receipt', title: `Préfacturer ${cl.name}`, sub: `${E.eurc(sum(l))}, ${l.length > 1 ? `${l.length} missions validées` : `mission du ${E.dNum(l[0].date)}`}`, btn: 'préfacturée', act: () => stepAll(l.map(m => m.id), 'prebilledOn', 'préfacturée'), open: () => prebillSheet(cid), row: { 'data-prebill': cid }, on: { 'data-prebilled': cid } }); }
   for (const b of billing(c).filter(x => x.ready)) out.push({ icon: 'send', title: `Facturer ${b.cl.name}`, sub: `${E.eurc(b.amount)}, ${b.sendOn ? `${b.late ? 'depuis le' : 'le'} ${E.dNum(b.sendOn)}` : b.pick.length === 1 && !b.pick[0].noDay ? `mission du ${E.dNum(b.pick[0].date)}` : revCount(b.pick)}`, bad: b.late, btn: 'facture envoyée', act: () => sendInvoice(b.cl.id), open: () => billSheet(b.cl.id), row: { 'data-bill': b.cl.id }, on: { 'data-send': b.cl.id } });
   for (const l of payLines(c).filter(x => x.k === 'check')) out.push({ icon: 'wallet', title: `Encaisser ${l.cl.name}`, sub: `${E.eurc(l.amount)}, prévu le ${dateYear(l.date, c.today)}`, btn: 'paiement reçu', sheet: true, act: () => receiveLine(l.key), open: () => paySheet(l.key), row: { 'data-check': l.key }, on: { 'data-received': l.key } });
   for (const r of urOf(c).filter(x => x.state === 'due')) out.push({ icon: 'bank', title: `Payer l’URSSAF ${de(E.monthName(r.ym))}`, sub: cap1(`${r.ca >= 0.5 ? `déclarer ${eur(r.ca)}, ` : ''}${r.part > 0 ? 'reste' : 'payer'} ${E.eurc(r.rest)}, avant le ${dateYear(r.limit, c.today)}`), bad: c.today > r.limit, btn: 'payée', act: () => declare(r, true), open: () => urssafEntry({ ym: r.ym }), row: { 'data-todo-decl': r.ym }, on: { 'data-declare': r.ym } });
@@ -1809,7 +1840,7 @@ const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pa
   kv('Frais', hidden$() ? MASK : neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
 /* ---------- Accueil : les revenus de la période, la mission du jour (ou la prochaine) ; le reste se déplie ---------- */
 const viewAccueil = c => {
-  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = c.s.missions.filter(m => !m.noDay && m.date <= c.today && E.missionEnd(m) >= c.today).sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
+  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = c.s.missions.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today).sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
   return [periodBar('full', c),
     hero({ id: 'heroNum', key: p.key, label: 'CA', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
     h('div', { class: 'folds' }, netFold(M, p)),
@@ -2728,6 +2759,19 @@ const closeAsPlanned = ids => {
   if (!Store.saveMissions(raws.map(m => { const hh = E.missionHours(m); const o = Object.assign({}, m, { closed: true, closedOn: today, plan: { amount: E.num(m.amount), hours: hh }, realH: hh, hRate: 0 }); if (E.isTime(m.start) && E.isTime(m.end)) { o.plan.start = o.realStart = m.start; o.plan.end = o.realEnd = m.end; } return o; }))) return;
   toast(raws.length > 1 ? `${raws.length} missions validées comme prévu` : 'Mission validée comme prévu', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMissions(prev) } });
 };
+/* l'écran de victoire : le montant gagné, le taux horaire réel (brut et net de l'URSSAF et des frais) */
+const winScreen = (m, cl, dv, prev) => {
+  const c = context(), mm = c.s.missions.find(x => x.id === m.id) || m, hrs = E.num(m.realH) || E.missionHours(m), net = resteOf(mm, c.s.moves, c.rate), hide = hidden$();
+  const rate = v => (hrs > 0 ? (hide ? '*** €/h' : `${E.eurc(v / hrs)}/h`) : '—');
+  const close = () => { box.remove(); document.removeEventListener('keydown', esc); }, esc = e => { if (e.key === 'Escape') close(); };
+  const box = h('div', { class: 'win', id: 'winScreen', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mission terminée', onclick: e => { if (e.target === box) close(); } },
+    h('div', { class: 'win-c' }, h('span', { class: 'win-i' }, icon('check', 30)), h('p', { class: 'win-t' }, 'Mission terminée'),
+      h('div', { class: 'win-a', id: 'winAmt' }, hide ? MASK : `+${E.eurc(m.amount)}`),
+      h('p', { class: 'win-s' }, [cl.name, spotOf(m)].filter(Boolean).join(' · ') + (Math.abs(dv) >= 0.005 && !hide ? ` · ${signEur(dv)} vs prévu` : '')),
+      h('div', { class: 'win-g' }, h('div', { id: 'winRate' }, h('b', null, rate(E.num(m.amount))), h('small', null, `Taux horaire réel${hrs > 0 ? ` · ${E.durText(hrs)}` : ''}`)), h('div', { id: 'winNet' }, h('b', null, rate(net)), h('small', null, `Net · ${hide ? MASK : E.eurc(net)}`))),
+      h('div', { class: 'win-b' }, h('button', { class: 'btn', type: 'button', id: 'winUndo', onclick: () => { close(); Store.saveMission(prev); toast('Fin de mission annulée', { icon: 'info' }); } }, 'Annuler'), h('button', { class: 'btn primary', type: 'button', id: 'winOk', onclick: close }, 'Super'))));
+  document.body.append(box); document.addEventListener('keydown', esc); party(true); setTimeout(() => { const b = $('#winOk'); if (b) b.focus(); }, 50);
+};
 /* la feuille de validation : heures prévues, heures réelles, tarif de l'heure sup ; le montant se calcule, il reste modifiable */
 const closeMission = id => {
   const raw = Store.S.missions.find(x => x.id === id); if (!raw || raw.noDay) return;
@@ -2787,7 +2831,8 @@ const closeMission = id => {
       if (!m.invoiced && !m.paid) m.payDate = dueOf(cfg, m, E.today());
       if (!Store.saveMission(m)) return;
       closeSheet(); const dv = E.r2(m.amount - was);
-      toast(Math.abs(dv) >= 0.005 ? `Mission terminée : ${E.eurc(m.amount)} (${signEur(dv)})` : 'Mission terminée', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
+      if (again) { toast(Math.abs(dv) >= 0.005 ? `Fin de mission corrigée : ${E.eurc(m.amount)} (${signEur(dv)})` : 'Fin de mission corrigée', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); return; }
+      winScreen(m, cl, dv, prev);
     };
     [fRate, fAmt, fNote].forEach(f => f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } }));
     if (again && !raw.invoiced) add(foot, h('button', { class: 'btn', type: 'button', id: 'cUndo', onclick: () => { const prev = E.clone(raw), m = Object.assign({}, raw, { amount: was }); for (const k of ['closed', 'closedOn', 'plan', 'realH', 'hRate', 'extraNote', 'realStart', 'realEnd']) delete m[k]; if (!Store.saveMission(m)) return; closeSheet(); toast('Validation retirée', { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } }); } }, 'Retirer'));
