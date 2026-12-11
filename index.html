@@ -2736,6 +2736,15 @@ const stepBack = id => {
   if (!Store.saveMission(nx)) return;
   toast(msg, { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
 };
+/* annuler « terminée » : la mission revient à son montant prévu ; validation et préfacture repartent de zéro. Les notes de fin restent. */
+const reopenMission = id => {
+  const raw = Store.S.missions.find(x => x.id === id); if (!raw || !raw.closed || raw.paid || (raw.invoiced && !raw.noInv)) return false;
+  const prev = E.clone(raw), nx = Object.assign({}, raw); if (raw.plan) nx.amount = E.num(raw.plan.amount);
+  for (const k of ['closed', 'closedOn', 'plan', 'realH', 'hRate', 'extraNote', 'realStart', 'realEnd', 'validatedOn', 'prebilledOn']) delete nx[k];
+  if (!Store.saveMission(nx)) return false;
+  toast('Mission rouverte : plus « terminée »', { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
+  return true;
+};
 const missionSteps = (m, c) => {
   const l = stepsOf(m), next = l.findIndex(x => !x.on), any = l.some(x => x.on), sk = statusOf(m, c.today).k;
   if (!any && !canFinish(m, c.today)) return null;
@@ -3037,6 +3046,9 @@ const missionSheet = init => {
     [fAmount, fPlace].forEach(f => f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } }));
     add(body,
       later.length ? h('div', { class: 'field' }, h('span', { class: 'label' }, 'Mission récurrente : modifier ou supprimer'), zScope) : null,
+      orig && orig.closed ? h('div', { class: 'card pad', id: 'mClosedBox', style: { marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' } },
+        h('span', { style: { flex: '1' } }, h('b', null, 'Mission terminée'), h('small', { class: 'muted', style: { display: 'block' } }, orig.invoiced && !orig.noInv || orig.paid ? 'Déjà facturée : reviens d’abord sur la facture' : `le ${E.dNum(orig.closedOn || orig.date)}${orig.validatedOn ? ', validée' : ''}${orig.prebilledOn ? ', préfacturée' : ''}`)),
+        orig.invoiced && !orig.noInv || orig.paid ? null : h('button', { class: 'btn sm', type: 'button', id: 'mReopen', onclick: () => { if (reopenMission(orig.id)) closeSheet(); } }, 'Annuler « terminée »')) : null,
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Donneur d’ordre'), zClients, hFrom, eClient, zNew),
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'mDate' }, 'Date de début'), fDate),
         h('div', { class: 'field' }, h('span', { class: 'label' }, 'Durée'), stepper('mDays', 'Durée', () => d.days, dir => { d.days = Math.max(0.5, Math.min(31, d.days + dir * (d.days < 1 || (d.days === 1 && dir < 0) ? 0.5 : (d.days % 1 ? 0.5 : 1)))); autoTime(); autoAmount(); refresh(); }, v => E.dayLabel(v)))),
