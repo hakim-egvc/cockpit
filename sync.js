@@ -213,6 +213,8 @@
 
   /* hors ligne au tout premier lancement, sans copie : on le dit plutôt que de laisser tourner */
   window.cockpitSync = { st, sync, pending: () => outbox.length,
+    /* une fonction du serveur (ex. mettre au propre un compte rendu) ; null si hors ligne ou pas connecté */
+    fn: async (name, body) => { if (!st.session || navigator.onLine === false) return null; try { const { data, error } = await sb.functions.invoke(name, { body }); return error ? null : data; } catch (e) { return null; } },
     /* jamais de déconnexion avec des saisies pas encore envoyées : elles seraient perdues */
     signOut: async () => {
       if (outbox.length && st.session && navigator.onLine !== false) await sync();

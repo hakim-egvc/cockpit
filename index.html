@@ -832,6 +832,9 @@ const E = (() => {
       if ('invoiceDay' in c) { const v = Math.round(num(c.invoiceDay)); if (v >= 1 && v <= 28) c.invoiceDay = v; else delete c.invoiceDay; }
       if ('payDays' in c) { const v = Math.round(num(c.payDays)); if (String(c.payDays).trim() !== '' && v >= 0 && v <= 120) c.payDays = v; else delete c.payDays; }
       if ('payWeekday' in c && !(Number.isInteger(c.payWeekday) && c.payWeekday >= 0 && c.payWeekday <= 6)) delete c.payWeekday;
+      if ('reportName' in c) { const v = text(c.reportName, 40).trim(); if (v) c.reportName = v; else delete c.reportName; }
+      if ('reportEmail' in c) { const v = text(c.reportEmail, 120).trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) c.reportEmail = v; else delete c.reportEmail; }
+      if ('reportTu' in c) c.reportTu = c.reportTu === true;
       clients[id] = c;
     }
     cfg.clients = clients;
@@ -909,7 +912,7 @@ const E = (() => {
     for (const k of ['start', 'end']) if (k in m && !isTime(m[k])) delete m[k];
     for (const k of ['validatedOn', 'prebilledOn']) if (k in m && !isDate(m[k])) delete m[k];
     if (m.geo) { const la = num(m.geo.lat), lo = num(m.geo.lon); if (m.place && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo)) m.geo = { lat: la, lon: lo }; else delete m.geo; }
-    for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120], ['endNote', 600]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
+    for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120], ['endNote', 1500]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
     /* fin de mission validée : le prévu (montant, heures) reste gardé, le montant devient le réel */
     if (m.closed === true && m.plan && typeof m.plan === 'object') { const ps = m.plan.start, pe = m.plan.end; m.plan = { amount: Math.max(0, Math.min(MAXN, num(m.plan.amount))), hours: Math.max(0, Math.min(744, num(m.plan.hours))) }; if (isTime(ps)) m.plan.start = ps; if (isTime(pe)) m.plan.end = pe; for (const k of ['realStart', 'realEnd']) if (k in m && !isTime(m[k])) delete m[k]; m.realH = Math.max(0, Math.min(744, num(m.realH))); m.hRate = Math.max(0, Math.min(MAXN, num(m.hRate))); if (!isDate(m.closedOn)) delete m.closedOn; }
     else { delete m.closed; delete m.plan; delete m.realH; delete m.hRate; delete m.closedOn; delete m.extraNote; delete m.realStart; delete m.realEnd; }
@@ -1829,7 +1832,7 @@ const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
     h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)), m.date <= c.today ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
-    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'),
+    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? 'Notes ✓' : 'Notes') : null,
       canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 15), 'Terminer')
         : m.date <= c.today ? h('button', { type: 'button', class: 'btn sm chipbtn', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
 };
@@ -2148,7 +2151,9 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
     missionSteps(m, c),
-    m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Notes de fin de mission'), h('p', { class: 'mv-desc' }, m.endNote)) : null,
+    m.noDay ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Notes de mission'), h('p', { class: 'mv-desc' }, m.endNote),
+      h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('edit', 16), 'Modifier'), m.closed && reportOf(m, c.cfg) ? h('button', { class: 'btn sm primary', type: 'button', id: 'vReport', onclick: () => reportSheet(m.id) }, icon('send', 16), `Compte rendu à ${reportOf(m, c.cfg).reportName || 'envoyer'}`) : null))
+      : m.date <= c.today ? h('div', { class: 'sheet-links' }, link('vNotes', 'Prendre des notes pour le compte rendu', () => notesSheet(m.id))) : null,
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
@@ -2736,6 +2741,45 @@ const stepBack = id => {
   if (!Store.saveMission(nx)) return;
   toast(msg, { icon: 'info', ms: 6000, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
 };
+/* notes prises pendant la mission : elles servent au compte rendu de fin */
+const notesSheet = id => {
+  const raw = Store.S.missions.find(x => x.id === id); if (!raw) return;
+  let v = raw.endNote || '';
+  openSheet('Notes de mission', (body, foot) => {
+    const f = h('textarea', { class: 'input', id: 'nText', rows: 9, maxlength: 1500, placeholder: 'Une ligne par remarque. Ex. U bien-être trop petit, collé au U lait', oninput: e => { v = e.target.value; markDirty(); } }, v);
+    add(body, h('p', { class: 'muted', style: { margin: '0 0 12px' } }, 'Note au fil de l’eau, une ligne par point. À la fin, le compte rendu est mis au propre.'), f);
+    const save = () => { const cur = Store.S.missions.find(x => x.id === id); if (!cur) return; const nx = Object.assign({}, cur), t = v.trim().slice(0, 1500); if (t) nx.endNote = t; else delete nx.endNote; if (!Store.saveMission(nx)) return; sheetDirty = false; closeSheet(); toast('Notes enregistrées', { icon: 'check' }); };
+    add(foot, h('button', { class: 'btn primary', type: 'button', id: 'nSave', onclick: save }, 'Enregistrer'));
+    setTimeout(() => { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 80);
+  });
+};
+/* le compte rendu : des notes, et un destinataire réglé sur le donneur d'ordre */
+const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return cl && cl.reportEmail && String(m.endNote || '').trim() ? cl : null; };
+const cleanNotes = t => String(t || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean).map((x, i) => `${i + 1}. ${x.charAt(0).toUpperCase()}${x.slice(1)}${/[.!?:]$/.test(x) ? '' : '.'}`).join('\n');
+const reportMail = (m, cl, points) => {
+  const tu = cl.reportTu !== false, who = cl.reportName ? ` ${cl.reportName}` : '', place = spotOf(m) || m.place || '', late = new Date().getHours() >= 17;
+  const subject = `Compte rendu de mission – ${place || cl.name} – ${m.date.slice(8, 10)}/${m.date.slice(5, 7)}`;
+  const body = `Bonjour${who},\n\nVoici le compte rendu de la mission du ${E.WDL[E.dow(m.date)]} ${E.dLong(m.date)}${place ? ` au ${place}` : ''} :\n\n${points}\n\n${tu ? 'Tu trouveras' : 'Vous trouverez'} les photos en pièce jointe.\n\n${late ? 'Bonne soirée' : 'Bonne journée'},\nHakim El Ghazouani`;
+  return { subject, body, href: `mailto:${cl.reportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` };
+};
+const reportSheet = id => {
+  const m = Store.S.missions.find(x => x.id === id), cl = m && reportOf(m); if (!cl) return;
+  let points = cleanNotes(m.endNote);
+  openSheet(`Compte rendu à ${cl.reportName || cl.name}`, (body, foot) => {
+    const f = h('textarea', { class: 'input', id: 'rText', rows: 12, oninput: e => { points = e.target.value; upd(); } }, points), st = h('div', { class: 'hint', id: 'rState' }, 'Mise au propre en cours…');
+    const send = h('a', { class: 'btn primary', id: 'rSend', target: '_blank', rel: 'noopener' }, icon('send', 18), `Envoyer à ${cl.reportName || cl.reportEmail}`);
+    const upd = () => { const r = reportMail(m, cl, points.trim()); send.href = r.href; };
+    add(body, h('p', { class: 'muted', style: { margin: '0 0 10px' } }, `À ${cl.reportEmail}`), f, st,
+      h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'rCopy', onclick: () => copyText(reportMail(m, cl, points.trim()).body, 'Compte rendu copié') }, icon('copy', 18), 'Copier')));
+    add(foot, send); upd();
+    (async () => {
+      const fn = window.cockpitSync && window.cockpitSync.fn, r = fn ? await fn('report', { notes: m.endNote, tu: cl.reportTu !== false, where: [cl.name, spotOf(m) || m.place].filter(Boolean).join(', ') }) : null;
+      if (!f.isConnected) return;
+      if (r && r.text && f.value === cleanNotes(m.endNote)) { points = r.text.trim(); f.value = points; upd(); st.textContent = 'Mis au propre. Tu peux encore retoucher.'; }
+      else st.textContent = r && r.text ? 'Tu as modifié le texte : je ne l’ai pas remplacé.' : 'Version simple (mise au propre indisponible pour l’instant). Tu peux retoucher.';
+    })();
+  });
+};
 /* annuler « terminée » : la mission revient à son montant prévu ; validation et préfacture repartent de zéro. Les notes de fin restent. */
 const reopenMission = id => {
   const raw = Store.S.missions.find(x => x.id === id); if (!raw || !raw.closed || raw.paid || (raw.invoiced && !raw.noInv)) return false;
@@ -2778,6 +2822,7 @@ const winScreen = (m, cl, dv, prev) => {
       h('div', { class: 'win-a', id: 'winAmt' }, hide ? MASK : `+${E.eurc(m.amount)}`),
       h('p', { class: 'win-s' }, [cl.name, spotOf(m)].filter(Boolean).join(' · ') + (Math.abs(dv) >= 0.005 && !hide ? ` · ${signEur(dv)} vs prévu` : '')),
       h('div', { class: 'win-g' }, h('div', { id: 'winRate' }, h('b', null, rate(E.num(m.amount))), h('small', null, `Taux horaire réel${hrs > 0 ? ` · ${E.durText(hrs)}` : ''}`)), h('div', { id: 'winNet' }, h('b', null, rate(net)), h('small', null, `Net · ${hide ? MASK : E.eurc(net)}`))),
+      reportOf(m) ? h('button', { class: 'btn primary block', type: 'button', id: 'winReport', style: { marginBottom: '8px', width: '100%' }, onclick: () => { close(); reportSheet(m.id); } }, icon('send', 17), `Compte rendu à ${reportOf(m).reportName || 'envoyer'}`) : null,
       h('div', { class: 'win-b' }, h('button', { class: 'btn', type: 'button', id: 'winUndo', onclick: () => { close(); Store.saveMission(prev); toast('Fin de mission annulée', { icon: 'info' }); } }, 'Annuler'), h('button', { class: 'btn primary', type: 'button', id: 'winOk', onclick: close }, 'Super'))));
   document.body.append(box); document.addEventListener('keydown', esc); party(true); setTimeout(() => { const b = $('#winOk'); if (b) b.focus(); }, 50);
 };
@@ -2827,7 +2872,7 @@ const closeMission = id => {
       zRes,
       h('div', { class: 'field', style: { marginTop: '16px' } }, h('label', { for: 'cAmt' }, 'Montant final (€)'), fAmt, bAuto, eErr),
       h('div', { class: 'field' }, h('label', { for: 'cNote' }, 'Motif d’un changement de montant (pour la facture)'), fNote),
-      h('div', { class: 'field' }, h('label', { for: 'cEndNote' }, 'Notes de fin de mission'), h('textarea', { class: 'input', id: 'cEndNote', rows: 3, maxlength: 600, placeholder: 'Ce qui a été fait, problème rencontré, à prévoir la prochaine fois…', oninput: e => { d.endNote = e.target.value; markDirty(); } }, d.endNote)));
+      h('div', { class: 'field' }, h('label', { for: 'cEndNote' }, 'Notes de mission (pour le compte rendu)'), h('textarea', { class: 'input', id: 'cEndNote', rows: 4, maxlength: 1500, placeholder: 'Ce qui a été fait, problème rencontré, à prévoir la prochaine fois…', oninput: e => { d.endNote = e.target.value; markDirty(); } }, d.endNote)));
     const save = () => {
       const now = calc(d.amount), r = calc(d.rate);
       if (setErr(eErr, fAmt, Number.isFinite(now) ? amountErr(now, 'Indique le montant final.') : 'Montant illisible.')) { fAmt.focus(); return; }
@@ -2836,7 +2881,7 @@ const closeMission = id => {
       const m = Object.assign({}, raw, { amount: E.r2(now), closed: true, closedOn: E.today(), plan, realH: rhOf(), hRate: Math.max(0, r) });
       if (d.rs) m.realStart = d.rs; else delete m.realStart; if (d.re) m.realEnd = d.re; else delete m.realEnd;
       const note = d.note.trim().slice(0, 120); if (note) m.extraNote = note; else delete m.extraNote;
-      const en = d.endNote.trim().slice(0, 600); if (en) m.endNote = en; else delete m.endNote;
+      const en = d.endNote.trim().slice(0, 1500); if (en) m.endNote = en; else delete m.endNote;
       if (!m.invoiced && !m.paid) m.payDate = dueOf(cfg, m, E.today());
       if (!Store.saveMission(m)) return;
       closeSheet(); const dv = E.r2(m.amount - was);
@@ -3316,6 +3361,10 @@ const clientSheet = id => {
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRate' }, 'Tarif par jour (€)'), inp('cRate', 'dayRate', { inputmode: 'decimal', placeholder: 'Facultatif' })), h('div', { class: 'field' }, h('label', { for: 'cHour' }, 'Tarif à l’heure (€)'), inp('cHour', 'hourRate', { inputmode: 'decimal', placeholder: 'Facultatif' }))),
       h('div', { class: 'field' }, switchBtn('cExtra', 'Heures sup payées', d.paysExtra, v => { d.paysExtra = v; })),
       h('div', { class: 'field' }, switchBtn('cSteps', 'Validation chef de projet puis préfacture', d.steps, v => { d.steps = v; })), zBase,
+      moreBox('cRepBox', 'Compte rendu de fin de mission', !!(d.reportEmail), null,
+        h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRepName' }, 'À qui'), inp('cRepName', 'reportName', { maxlength: 40, placeholder: 'Prénom' })), h('div', { class: 'field' }, h('label', { for: 'cRepMail' }, 'E-mail'), inp('cRepMail', 'reportEmail', { maxlength: 120, type: 'email', inputmode: 'email', placeholder: 'nom@exemple.fr' }))),
+        h('div', { class: 'field' }, switchBtn('cRepTu', 'On se tutoie', d.reportTu !== false, v => { d.reportTu = v; })),
+        h('div', { class: 'hint' }, 'À la fin d’une mission avec des notes, le compte rendu est prêt à envoyer.')),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Facture'), zMode), zDay,
       h('div', { class: 'field' }, h('label', { for: 'cPay' }, 'Paiement'), h('select', { class: 'input', id: 'cPay', onchange: e => { d.payDelay = e.target.value; refresh(); } }, Object.entries(E.PAY).map(([k, l]) => h('option', { value: k, selected: k === d.payDelay }, l)))), zAfter,
       h('div', { style: { margin: '-6px 0 18px' } }, hRule),
@@ -3336,7 +3385,7 @@ const clientSheet = id => {
         const next = Object.assign({ monthlyTarget: 0, weekdays: [] }, prev, { name, payer: name, dayRate: cap(d.dayRate), payDelay: rule.payDelay, invoice: rule.invoice });
         for (const k of ['invoiceDay', 'payDays', 'payWeekday']) { if (k in rule) next[k] = rule[k]; else delete next[k]; }
         if (E.num(d.hourRate) > 0) next.hourRate = cap(d.hourRate); else delete next.hourRate;
-        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.steps = !!d.steps; next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
+        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.steps = !!d.steps; { const rn = String(d.reportName || '').trim().slice(0, 40), re = String(d.reportEmail || '').trim().slice(0, 120); if (rn) next.reportName = rn; else delete next.reportName; if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(re)) next.reportEmail = re; else delete next.reportEmail; next.reportTu = d.reportTu !== false; } next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
         for (const k of ['start', 'end']) { if (E.isTime(d[k])) next[k] = d[k]; else delete next[k]; }
         const place = String(d.place || '').trim().slice(0, 80); if (place) next.place = place; else delete next.place;
         const cats = [...new Set(String(d.catsText || '').split(',').map(x => x.trim().slice(0, 30)).filter(Boolean))]; if (cats.length) next.expenseCats = cats; else delete next.expenseCats;
