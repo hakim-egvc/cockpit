@@ -1416,9 +1416,9 @@ const firstYm = c => c.first || (c.first = [c.cur].concat(c.s.missions.map(m => 
 /* les frais fixes ne courent pas au-delà du dernier mois où quelque chose est saisi */
 const fraisIn = (c, from, to) => { const end = E.monthEnd(lastYm(c)); return E.occurrences(c.s.moves, from, to < end ? to : end).filter(m => m.type === 'frais'); };
 const money = (c, from, to) => {
-  const r = { rev: 0, got: 0, annex: 0, by: new Map(), urssaf: 0, frais: 0, cats: new Map() };
-  for (const m of c.s.missions) if (m.payDate >= from && m.payDate <= to) { const a = E.num(m.amount); r.rev += a; if (m.paid) r.got += a; r.by.set(m.clientId, (r.by.get(m.clientId) || 0) + a); }
-  for (const m of c.s.moves) if (m.type === 'annexe' && m.date >= from && m.date <= to) { const a = E.num(m.amount); r.rev += a; r.annex += a; if (m.date <= c.today) r.got += a; }
+  const r = { rev: 0, got: 0, ok: 0, annex: 0, by: new Map(), urssaf: 0, frais: 0, cats: new Map() };
+  for (const m of c.s.missions) if (m.payDate >= from && m.payDate <= to) { const a = E.num(m.amount); r.rev += a; if (m.paid) r.got += a; if (isValidated(m)) r.ok += a; r.by.set(m.clientId, (r.by.get(m.clientId) || 0) + a); }
+  for (const m of c.s.moves) if (m.type === 'annexe' && m.date >= from && m.date <= to) { const a = E.num(m.amount); r.rev += a; r.annex += a; if (m.date <= c.today) { r.got += a; r.ok += a; } }
   for (const m of fraisIn(c, from, to)) { const a = E.num(m.amount); r.frais += a; r.cats.set(m.category, (r.cats.get(m.category) || 0) + a); }
   for (const u of urOf(c)) {
     const a = E.monthStart(u.ym), b = E.monthEnd(u.ym); if (b < from || a > to) continue;
@@ -1479,7 +1479,21 @@ const hero = (o, ...kids) => { const n = h(o.go ? 'button' : 'div', { class: 'nu
 /* sous le chiffre : une ou deux paires libellé, montant */
 const legend = (id, a, b) => h('p', { class: 'hs', id }, [a, b].filter(Boolean).map(([l, v]) => h('span', null, l + ' ', h('b', null, v))));
 const MASK = '***\u00a0€', hidden$ = () => !!globalThis.__hm, meur = v => (hidden$() ? MASK : eur(v)), meurc = v => (hidden$() ? MASK : E.eurc(v));
-const split = M => (M.rev >= 0.5 ? legend('split', ['Reçu', meur(M.got)], M.rev - M.got >= 0.5 ? ['Attendu', meur(M.rev - M.got)] : null) : null);
+/* CA validé : le travail est fait et confirmé (fin de mission validée, et accord du chef de projet quand le donneur d'ordre l'exige), ou déjà facturé / payé */
+/* où en est le CA de la période, étape par étape : de la mission finie au paiement */
+const PIPE = [['plan', 'Prévu', ['plan']], ['valid', 'À valider', ['close', 'valid', 'relance']], ['prebill', 'À préfacturer', ['prebill']], ['todo', 'À facturer', ['todo']], ['sent', 'Facturé', ['sent', 'late', 'check']], ['paid', 'Payé', ['paid']]];
+const pipeline = (c, from, to) => {
+  const acc = Object.fromEntries(PIPE.map(([k]) => [k, { n: 0, a: 0, bad: 0 }]));
+  for (const m of c.s.missions) {
+    if (m.payDate < from || m.payDate > to) continue;
+    const k0 = statusOf(m, c.today).k, row = PIPE.find(([, , ks]) => ks.includes(k0)); if (!row) continue;
+    const r = acc[row[0]]; r.n++; r.a += E.num(m.amount); if (k0 === 'relance' || k0 === 'late') r.bad++;
+  }
+  const rows = PIPE.filter(([k]) => acc[k].n).map(([k, label]) => kv(label, meurc(acc[k].a), { id: 'pipe-' + k, sub: `${acc[k].n} mission${acc[k].n > 1 ? 's' : ''}${acc[k].bad ? ` · ${acc[k].bad} ${k === 'valid' ? 'à relancer' : 'en retard'}` : ''}` }));
+  return rows.length ? h('div', { class: 'card pad pipe', id: 'pipeline', style: { marginTop: '18px' } }, rows) : null;
+};
+const isValidated = m => !!m && (m.paid || (m.invoiced && !m.noInv) || (!!m.done && (m.noInv || m.noDay || (!toClose(m) && (!m.steps || !!m.validatedOn)))));
+const split = M => (M.rev >= 0.5 ? legend('split', ['Validé', meur(M.ok)], ['Reçu', meur(M.got)]) : null);
 /* une part : le nom, le montant, le pourcentage, et une barre en fond à la mesure de la part */
 const share = o => {
   const r = o.total > 0 ? Math.max(0, Math.min(1, o.v / o.total)) : 0;
@@ -1617,7 +1631,7 @@ const billSheet = clientId => {
 };
 /* les revenus en lignes, comme sur un relevé : par donneur d'ordre et par date de paiement. Tant que la facture n'est pas partie, pas de date :
    les missions du mois se regroupent par état (à facturer, prévu). L'état d'une ligne est celui de sa mission la moins avancée. */
-const LINE = { late: ['En retard', 'bad'], check: ['À confirmer', 'gold'], relance: ['À relancer', 'bad'], valid: ['À valider', 'gold'], prebill: ['À préfacturer', 'gold'], todo: ['À facturer', 'gold'], plan: ['Prévu', ''], sent: ['Facturé', ''], paid: ['Reçu', 'good'] };
+const LINE = { late: ['En retard', 'bad'], check: ['À confirmer', 'gold'], close: ['Fin de mission', 'gold'], relance: ['À relancer', 'bad'], valid: ['À valider', 'gold'], prebill: ['À préfacturer', 'gold'], todo: ['À facturer', 'gold'], plan: ['Prévu', ''], sent: ['Facturé', ''], paid: ['Reçu', 'good'] };
 const payLines = (c, from, to) => {
   const by = new Map();
   for (const m of c.s.missions) {
@@ -1626,7 +1640,7 @@ const payLines = (c, from, to) => {
     if (!r) by.set(key, r = { key, date: known ? m.payDate : '', ym, cl, amount: 0, list: [] });
     r.amount += E.num(m.amount); r.list.push(m);
   }
-  const out = [...by.values()], rank = r => (r.date ? '0' + r.date : ['relance', 'valid', 'prebill', 'todo'].includes(r.k) ? '1' : '2');
+  const out = [...by.values()], rank = r => (r.date ? '0' + r.date : ['close', 'relance', 'valid', 'prebill', 'todo'].includes(r.k) ? '1' : '2');
   for (const r of out) { const ks = r.list.map(m => statusOf(m, c.today).k); r.k = Object.keys(LINE).find(k => ks.includes(k)); r.label = r.k === 'sent' && r.list.every(m => m.noInv) ? 'En attente' : LINE[r.k][0]; }
   return out.sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : a.cl.name.localeCompare(b.cl.name)));
 };
@@ -1638,6 +1652,7 @@ const lineText = (r, c) => {
   if (r.k === 'late') return `En retard depuis le ${dateYear(r.list.map(m => m.due).sort()[0], c.today)}`;
   if (r.k === 'sent') return r.label === 'En attente' ? `Attendu ${on}` : `Facturé, attendu ${on}`;
   if (r.k === 'todo') return `À facturer, ${revCount(r.list)}`;
+  if (r.k === 'close') return `Fin de mission à valider, ${revCount(r.list)}`;
   if (r.k === 'relance') return `Validation à relancer, ${revCount(r.list)}`;
   if (r.k === 'valid') return `En attente de validation, ${revCount(r.list)}`;
   if (r.k === 'prebill') return `À préfacturer, ${revCount(r.list)}`;
@@ -1764,7 +1779,7 @@ const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pa
 const viewAccueil = c => {
   const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = up.filter(m => m.date <= c.today), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
   return [periodBar('full', c),
-    hero({ id: 'heroNum', key: p.key, label: 'Revenus', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
+    hero({ id: 'heroNum', key: p.key, label: 'CA', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
     h('div', { class: 'folds' }, netFold(M, p)),
     head.length ? sec(now.length ? 'Aujourd’hui' : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
@@ -1776,7 +1791,7 @@ const viewRevenus = c => {
   const p = periodNow(c), M = money(c, p.from, p.to), lines = payLines(c, p.from, p.to), annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate);
   const parts = [...M.by].map(([id, v]) => ({ cl: clientOf(c, id), v })).sort((a, b) => b.v - a.v), rows = (l, a) => [l.map(r => payRow(r, c)), a.map(m => annexRow(m, c))];
   const groups = p.months.map(ym => [ym, lines.filter(l => l.ym === ym), annex.filter(m => E.monthOf(m.date) === ym)]).filter(g => g[1].length || g[2].length);
-  return [periodBar('full', c), hero({ id: 'revNum', key: p.key, label: 'Total', value: M.rev, sub: split(M) }),
+  return [periodBar('full', c), hero({ id: 'revNum', key: p.key, label: 'CA', value: M.rev, sub: split(M) }), pipeline(c, p.from, p.to),
     !groups.length ? none(`Aucun revenu ${p.none}.`)
       : p.months.length === 1 ? h('div', { class: 'card', id: 'payList', style: { marginTop: '22px' } }, rows(groups[0][1], groups[0][2]))
       : h('div', { class: 'folds', id: 'revMonths' }, groups.map(([ym, l, a]) => fold('rev-' + ym, cap1(E.monthName(ym)) + (ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + ym.slice(0, 4) : ''), { v: E.eurc(sum(l) + sum(a)), temp: true, attrs: { 'data-ym': ym } }, rows(l, a)))),
@@ -1946,7 +1961,8 @@ const addSheet = () => openSheet('Ajouter', body => { add(body, caps.sample ? ph
 const RELANCE_J = 7;   // sans validation 7 jours après la fin : relancer le chef de projet
 const statusOf = (m, today) => {
   if (m.paid) return { k: 'paid', label: 'Reçu', tone: 'good' };
-  if (!m.invoiced && m.done && m.steps) {   // validation par le chef de projet, puis préfacture, puis facture
+  if (!m.invoiced && m.done && m.steps) {   // fin de mission (horaires réels), puis validation par le chef de projet, puis préfacture, puis facture
+    if (toClose(m)) return { k: 'close', label: 'Fin de mission', tone: 'gold' };
     if (!m.validatedOn) return E.addDays(m.endOn, RELANCE_J) <= today ? { k: 'relance', label: 'À relancer', tone: 'bad' } : { k: 'valid', label: 'À valider', tone: 'gold' };
     if (!m.prebilledOn) return { k: 'prebill', label: 'À préfacturer', tone: 'gold' };
   }
@@ -1958,6 +1974,7 @@ const statusOf = (m, today) => {
 const advance = id => {
   const raw = Store.S.missions.find(x => x.id === id), c = context(), m = c.s.missions.find(x => x.id === id), st = m && statusOf(m, c.today); if (!raw || !st || st.k === 'plan') return;
   const prev = E.clone(raw); let patch, msg, ic = 'check';
+  if (st.k === 'close') { closeMission(id); return; }
   if (st.k === 'valid' || st.k === 'relance') { patch = { validatedOn: c.today }; msg = 'Mission validée par le chef de projet'; }
   else if (st.k === 'prebill') { patch = { prebilledOn: c.today }; msg = 'Préfacturée : reste à envoyer la facture'; ic = 'send'; }
   else if (st.k === 'todo') { patch = { invoiced: true, invoicedOn: c.today, unpaid: false }; msg = `Facture envoyée. Paiement le ${dateYear(dueOf(c.cfg, Object.assign({}, raw, patch), c.today), c.today)}`; ic = 'send'; }
@@ -2035,7 +2052,7 @@ const missionRowBase = (m, c, week) => {
   return h('button', { type: 'button', class: 'row', 'data-mission': m.id, 'aria-label': `${m.noDay ? 'Revenu' : 'Mission'} ${cl.name} du ${E.dShort(m.date)}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
     dateBlock(m.date, !week), h('span', { class: 'row-t' }, who(cl), h('small', null, sub)),
     h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)),
-      toClose(m) ? h('small', { class: 'gold', 'data-status': 'close' }, 'À valider') : st.k === 'plan' ? null : h('small', { class: st.tone || null, 'data-status': st.k }, st.label)));
+      toClose(m) ? h('small', { class: 'gold', 'data-status': 'close' }, 'Fin de mission') : st.k === 'plan' ? null : h('small', { class: st.tone || null, 'data-status': st.k }, st.label)));
 };
 /* ---------- Planning : le calendrier du mois, puis ses missions ; ses chiffres se déplient ---------- */
 const viewPlanning = c => {
@@ -2053,7 +2070,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
   const line = x => kv(x.type === 'frais' ? x.category : x.source, x.type === 'frais' ? neg(x.amount) : '+ ' + E.eurc(x.amount), { onclick: () => moveSheet({ id: x.id, missionId: m.id }) });
   const edit = () => (m.noDay ? revenueSheet({ id: m.id }) : missionSheet({ id: m.id }));
   add(body, h('div', { class: 'mv-head' }, h('div', { class: 'mv-who' }, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), h('b', null, cl.name)),
-      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'À valider') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
+      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'Fin de mission') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
     h('div', { class: 'card mv-info', id: 'vInfo' },
       m.noDay ? null : h('div', { class: 'mv-r' }, icon('calendar', 20), h('div', null, h('b', null, end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
         h('small', null, hrs ? (per > 0 ? `${hrs} · ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : 'Horaires à préciser'))),
@@ -2067,7 +2084,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
-    m.steps && m.done && !m.invoiced ? h('div', { class: 'card pad', id: 'vSteps' }, kv('Validation', m.validatedOn ? `Validée le ${dateYear(m.validatedOn, c.today)}` : st.k === 'relance' ? h('span', { class: 'bad' }, `À relancer : fin le ${dateYear(m.endOn, c.today)}`) : `Attendue avant le ${dateYear(E.addDays(m.endOn, RELANCE_J), c.today)}`), kv('Préfacture', m.prebilledOn ? `Faite le ${dateYear(m.prebilledOn, c.today)}` : 'À faire')) : null,
+    m.steps && m.done && !m.invoiced && !need ? h('div', { class: 'card pad', id: 'vSteps' }, kv('Validation', m.validatedOn ? `Validée le ${dateYear(m.validatedOn, c.today)}` : st.k === 'relance' ? h('span', { class: 'bad' }, `À relancer : fin le ${dateYear(m.endOn, c.today)}`) : `Attendue avant le ${dateYear(E.addDays(m.endOn, RELANCE_J), c.today)}`), kv('Préfacture', m.prebilledOn ? `Faite le ${dateYear(m.prebilledOn, c.today)}` : 'À faire')) : null,
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
