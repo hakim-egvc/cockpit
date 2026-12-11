@@ -114,11 +114,14 @@
   };
 
   let hiddenAt = 0;
+  /* le dernier moment où l'appli était ouverte et déverrouillée : une actualisation juste après ne redemande pas le code */
+  const seen = () => { if (!box || box.hidden) put('lock.seen', Date.now()); };
+  addEventListener('pagehide', seen); addEventListener('beforeunload', seen); setInterval(() => { if (document.visibilityState === 'visible') seen(); }, 5000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); seen(); }
     else if (hiddenAt && Date.now() - hiddenAt >= lockAfter() * 1000 && (!box || box.hidden)) lock();
   });
-  const start = () => { if (hasPin()) lock(); };
+  const start = () => { const t = get('lock.seen'); if (hasPin() && !(typeof t === 'number' && Date.now() - t < Math.max(lockAfter(), 15) * 1000)) lock(); };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 
   window.cockpitLock = { choose, hasPin, setPin, checkPin, clearPin, bioOn, bioAvailable, enableBio, disableBio, lockAfter, setLockAfter: s => put(K.after, s), lock };

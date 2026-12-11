@@ -19,6 +19,9 @@
 @font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
 #eyeBtn{color:var(--ink-2);margin-right:-12px}
+#syncBtn{color:var(--ink-2);margin-right:-4px}
+#syncBtn.spin svg{animation:spinr .8s linear infinite}
+@keyframes spinr{to{transform:rotate(360deg)}}
 .mv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 16px}
 .mv-who{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:600;padding-top:4px;min-width:0}
 .mv-amt{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none}
@@ -504,6 +507,7 @@ dialog .toasts{position:static;padding:6px 16px}
     <a class="iconbtn" id="back" href="#plus" aria-label="Retour" hidden></a>
     <h1 id="pageTitle">Cockpit</h1>
     <span class="grow"></span>
+    <button class="iconbtn" id="syncBtn" type="button" aria-label="Actualiser" hidden></button>
     <button class="iconbtn" id="eyeBtn" type="button" hidden></button>
     <span class="sync" id="sync" role="status"></span>
   </header>
@@ -1172,6 +1176,7 @@ const h = (tag, props, ...kids) => {
 };
 const add = (el, ...kids) => { for (const k of kids.flat(Infinity)) { if (k == null || k === false || k === '') continue; el.append(k.nodeType ? k : document.createTextNode(fr(k))); } return el; };
 const ICONS = {
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
   phone: '<path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 5.3 5.3l1.4-2.2 4.3 1.7V18a2 2 0 0 1-2 2A14 14 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
@@ -1487,6 +1492,20 @@ const periodSheet = () => openSheet('Période', (body, foot) => {
 const hero = (o, ...kids) => { const n = h(o.go ? 'button' : 'div', { class: 'num', id: o.id, type: o.go ? 'button' : null, onclick: o.go || null }); if (globalThis.__hm) n.textContent = '***\u00a0€'; else countUp(n, o.id + (o.key || ''), o.value, eur); return h('section', { class: 'hero' }, h('div', { class: 'hl' }, o.go ? h('button', { class: 'hl-go', type: 'button', id: o.id + 'Go', onclick: o.go }, h('span', null, o.label), icon('right', 14)) : h('span', null, o.label), o.side || null), n, o.sub || null, kids); };
 /* sous le chiffre : une ou deux paires libellé, montant */
 const legend = (id, a, b) => h('p', { class: 'hs', id }, [a, b].filter(Boolean).map(([l, v]) => h('span', null, l + ' ', h('b', null, v))));
+/* Actualiser : envoie les saisies en attente, relit tout depuis la base et prend la dernière version de l'appli s'il y en a une */
+const refreshApp = async () => {
+  const b = $('#syncBtn'); if (b.classList.contains('spin')) return; b.classList.add('spin');
+  if (navigator.onLine === false) { b.classList.remove('spin'); toast('Pas de réseau : tes saisies partiront au retour du réseau', { icon: 'info' }); return; }
+  try {
+    if (window.cockpitSync) await window.cockpitSync.sync();
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) { await reg.update(); if (reg.installing || reg.waiting) { toast('Nouvelle version : rechargement…', { icon: 'refresh' }); setTimeout(() => location.reload(), 700); return; } }
+    const n = window.cockpitSync ? window.cockpitSync.pending() : 0;
+    if (window.cockpitSync && !window.cockpitSync.st.session) { toast('Reconnecte-toi pour synchroniser', { icon: 'info' }); return; }
+    toast(n ? `${n} saisie${n > 1 ? 's' : ''} encore en attente` : 'À jour', { icon: n ? 'info' : 'check' });
+  } catch (e) { toast('Actualisation impossible pour le moment', { bad: true }); }
+  finally { setTimeout(() => b.classList.remove('spin'), 400); }
+};
 const MASK = '***\u00a0€', hidden$ = () => !!globalThis.__hm, meur = v => (hidden$() ? MASK : eur(v)), meurc = v => (hidden$() ? MASK : E.eurc(v));
 /* CA validé : le travail est fait et confirmé (fin de mission validée, et accord du chef de projet quand le donneur d'ordre l'exige), ou déjà facturé / payé */
 /* où en est le CA de la période, étape par étape : de la mission finie au paiement */
@@ -1536,7 +1555,7 @@ const paint = () => {
   const phase = Store.phase(), main = $('#main'), ready = phase === 'ready', m = Store.meta;
   $('#tabs').hidden = !ready; $('#addBtn').hidden = !ready || ['plus', 'stats'].includes(ui.view);
   $('#pageTitle').textContent = ready ? TITLES[ui.view] : 'Cockpit';
-  { const hid = prefs.get('hideMoney') === '1', eb = $('#eyeBtn'); globalThis.__hm = hid; const onHome = ready; eb.hidden = !onHome;
+  { const hid = prefs.get('hideMoney') === '1', eb = $('#eyeBtn'); globalThis.__hm = hid; const onHome = ready; eb.hidden = !onHome; const sbn = $('#syncBtn'); sbn.hidden = !ready; if (!sbn.firstChild) sbn.replaceChildren(icon('refresh', 20)); sbn.onclick = refreshApp;
     eb.replaceChildren(icon(hid ? 'eyeoff' : 'eye', 20)); eb.setAttribute('aria-label', hid ? 'Afficher les montants' : 'Masquer les montants'); eb.setAttribute('aria-pressed', String(hid));
     eb.onclick = () => { prefs.set('hideMoney', hid ? '0' : '1'); globalThis.__hm = !hid; render(); if (typeof sheetLive === 'function' && $('#sheet').open) sheetLive(); }; }
   const bk = $('#back'); bk.hidden = !(ready && SUB.includes(ui.view)); bk.setAttribute('href', '#' + (SUB.includes(ui.prev) ? 'plus' : ui.prev || 'plus'));
