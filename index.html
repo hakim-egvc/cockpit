@@ -880,6 +880,7 @@ const E = (() => {
     if (m.payAuto === false && !m.payDate) m.payAuto = true;
     if ('invoicedOn' in m && !(m.invoiced && isDate(m.invoicedOn))) delete m.invoicedOn;
     for (const k of ['start', 'end']) if (k in m && !isTime(m[k])) delete m[k];
+    for (const k of ['validatedOn', 'prebilledOn']) if (k in m && !isDate(m[k])) delete m[k];
     if (m.geo) { const la = num(m.geo.lat), lo = num(m.geo.lon); if (m.place && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo)) m.geo = { lat: la, lon: lo }; else delete m.geo; }
     for (const [k, max] of [['spot', 60], ['place', 120], ['desc', 400], ['contact', 60], ['phone', 24], ['seriesId', 40], ['extraNote', 120]]) if (k in m) { const v = text(m[k], max).trim(); if (v) m[k] = v; else delete m[k]; }
     /* fin de mission validée : le prévu (montant, heures) reste gardé, le montant devient le réel */
@@ -1363,7 +1364,7 @@ const context = () => {
     const est = !inv && !!cl && cl.payDelay === 'inv' && !(m.payAuto === false && E.isDate(m.payDate));   // pas de date tant que la facture n'est pas partie
     /* un paiement n'est reçu que confirmé. À l'échéance, il attend son « reçu ? » sans changer de date ; dit « pas reçu », il glisse de jour en jour. */
     const paid = m.paid === true, wait = inv && !paid && m.unpaid !== true && due <= today, when = paid ? (E.isDate(m.paidOn) ? m.paidOn : due) : (wait ? due : (due < today ? today : due));
-    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today });
+    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && !m.noDay, endOn: E.missionEnd(m) });
   });
   return { today, cur: E.monthOf(today), cfg, set, rate, goal: E.num(set.monthlyGoal),
     clients: cfg.clients || {}, s: { config: cfg, wealth: S.wealth, moves: S.moves, missions } };
@@ -1616,7 +1617,7 @@ const billSheet = clientId => {
 };
 /* les revenus en lignes, comme sur un relevé : par donneur d'ordre et par date de paiement. Tant que la facture n'est pas partie, pas de date :
    les missions du mois se regroupent par état (à facturer, prévu). L'état d'une ligne est celui de sa mission la moins avancée. */
-const LINE = { late: ['En retard', 'bad'], check: ['À confirmer', 'gold'], todo: ['À facturer', 'gold'], plan: ['Prévu', ''], sent: ['Facturé', ''], paid: ['Reçu', 'good'] };
+const LINE = { late: ['En retard', 'bad'], check: ['À confirmer', 'gold'], relance: ['À relancer', 'bad'], valid: ['À valider', 'gold'], prebill: ['À préfacturer', 'gold'], todo: ['À facturer', 'gold'], plan: ['Prévu', ''], sent: ['Facturé', ''], paid: ['Reçu', 'good'] };
 const payLines = (c, from, to) => {
   const by = new Map();
   for (const m of c.s.missions) {
@@ -1625,7 +1626,7 @@ const payLines = (c, from, to) => {
     if (!r) by.set(key, r = { key, date: known ? m.payDate : '', ym, cl, amount: 0, list: [] });
     r.amount += E.num(m.amount); r.list.push(m);
   }
-  const out = [...by.values()], rank = r => (r.date ? '0' + r.date : r.k === 'todo' ? '1' : '2');
+  const out = [...by.values()], rank = r => (r.date ? '0' + r.date : ['relance', 'valid', 'prebill', 'todo'].includes(r.k) ? '1' : '2');
   for (const r of out) { const ks = r.list.map(m => statusOf(m, c.today).k); r.k = Object.keys(LINE).find(k => ks.includes(k)); r.label = r.k === 'sent' && r.list.every(m => m.noInv) ? 'En attente' : LINE[r.k][0]; }
   return out.sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : a.cl.name.localeCompare(b.cl.name)));
 };
@@ -1637,6 +1638,9 @@ const lineText = (r, c) => {
   if (r.k === 'late') return `En retard depuis le ${dateYear(r.list.map(m => m.due).sort()[0], c.today)}`;
   if (r.k === 'sent') return r.label === 'En attente' ? `Attendu ${on}` : `Facturé, attendu ${on}`;
   if (r.k === 'todo') return `À facturer, ${revCount(r.list)}`;
+  if (r.k === 'relance') return `Validation à relancer, ${revCount(r.list)}`;
+  if (r.k === 'valid') return `En attente de validation, ${revCount(r.list)}`;
+  if (r.k === 'prebill') return `À préfacturer, ${revCount(r.list)}`;
   return r.date ? `Prévu ${on}` : `Prévu, ${revCount(r.list)}`;
 };
 const payRow = (r, c) => h('button', { type: 'button', class: 'row', 'data-pay': r.key, 'data-status': r.k, 'aria-label': `${r.cl.name}, ${eur(r.amount)}, ${lineText(r, c)}. Voir le détail`, onclick: () => paySheet(r.key) },
@@ -1939,8 +1943,13 @@ const addSheet = () => openSheet('Ajouter', body => { add(body, caps.sample ? ph
 
 /* ---------- Missions ---------- */
 /* statut d'une mission : à facturer, facturée, payée. Un appui fait avancer d'un cran, l'annulation est dans le message. */
+const RELANCE_J = 7;   // sans validation 7 jours après la fin : relancer le chef de projet
 const statusOf = (m, today) => {
   if (m.paid) return { k: 'paid', label: 'Reçu', tone: 'good' };
+  if (!m.invoiced && m.done && m.steps) {   // validation par le chef de projet, puis préfacture, puis facture
+    if (!m.validatedOn) return E.addDays(m.endOn, RELANCE_J) <= today ? { k: 'relance', label: 'À relancer', tone: 'bad' } : { k: 'valid', label: 'À valider', tone: 'gold' };
+    if (!m.prebilledOn) return { k: 'prebill', label: 'À préfacturer', tone: 'gold' };
+  }
   if (!m.invoiced) return m.done || m.noDay ? { k: 'todo', label: 'À facturer', tone: 'gold' } : { k: 'plan', label: 'Prévu', tone: '' };
   if (m.noInv && !m.done) return { k: 'plan', label: 'Prévu', tone: '' };
   if (m.due > today) return { k: 'sent', label: m.noInv ? 'En attente' : 'Facturé', tone: '' };
@@ -1949,10 +1958,12 @@ const statusOf = (m, today) => {
 const advance = id => {
   const raw = Store.S.missions.find(x => x.id === id), c = context(), m = c.s.missions.find(x => x.id === id), st = m && statusOf(m, c.today); if (!raw || !st || st.k === 'plan') return;
   const prev = E.clone(raw); let patch, msg, ic = 'check';
-  if (st.k === 'todo') { patch = { invoiced: true, invoicedOn: c.today, unpaid: false }; msg = `Facture envoyée. Paiement le ${dateYear(dueOf(c.cfg, Object.assign({}, raw, patch), c.today), c.today)}`; ic = 'send'; }
+  if (st.k === 'valid' || st.k === 'relance') { patch = { validatedOn: c.today }; msg = 'Mission validée par le chef de projet'; }
+  else if (st.k === 'prebill') { patch = { prebilledOn: c.today }; msg = 'Préfacturée : reste à envoyer la facture'; ic = 'send'; }
+  else if (st.k === 'todo') { patch = { invoiced: true, invoicedOn: c.today, unpaid: false }; msg = `Facture envoyée. Paiement le ${dateYear(dueOf(c.cfg, Object.assign({}, raw, patch), c.today), c.today)}`; ic = 'send'; }
   else if (st.k === 'paid') { patch = { paid: false, paidOn: '', unpaid: m.due <= c.today }; if ('billedAmt' in raw) patch.amount = E.num(raw.billedAmt); msg = 'Paiement remis en attente'; ic = 'info'; }
   else { patch = { paid: true, paidOn: st.k === 'check' ? m.due : c.today, unpaid: false, invoiced: true }; msg = `Paiement reçu, ${E.eurc(m.amount)}`; ic = 'wallet'; }   // confirmé après coup : reçu à la date prévue
-  if (st.k !== 'todo' && st.k !== 'paid') { receiveSheet([id]); return; }   // paiement reçu : on saisit ce qui est vraiment arrivé
+  if (!['todo', 'paid', 'valid', 'relance', 'prebill'].includes(st.k)) { receiveSheet([id]); return; }   // paiement reçu : on saisit ce qui est vraiment arrivé
   const nx = Object.assign({}, raw, patch); if (st.k === 'paid') { delete nx.billedAmt; delete nx.gapNote; }
   if (!Store.saveMission(nx)) return;
   ui.flash = id; if ($('#sheet').open) closeSheet();
@@ -2056,6 +2067,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
+    m.steps && m.done && !m.invoiced ? h('div', { class: 'card pad', id: 'vSteps' }, kv('Validation', m.validatedOn ? `Validée le ${dateYear(m.validatedOn, c.today)}` : st.k === 'relance' ? h('span', { class: 'bad' }, `À relancer : fin le ${dateYear(m.endOn, c.today)}`) : `Attendue avant le ${dateYear(E.addDays(m.endOn, RELANCE_J), c.today)}`), kv('Préfacture', m.prebilledOn ? `Faite le ${dateYear(m.prebilledOn, c.today)}` : 'À faire')) : null,
     m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
@@ -2063,7 +2075,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
     m.noDay ? null : h('div', { class: 'sheet-links' }, link('vFrais', 'Ajouter des frais', () => fraisSheet({ missionId: m.id, back: true }))));
   add(foot, h('button', { class: 'btn', type: 'button', id: 'vEdit', onclick: () => missionSheet({ id: m.id }) }, icon('edit', 17), 'Modifier'),
     need ? h('button', { class: 'btn primary', type: 'button', id: 'vClose', onclick: () => closeMission(m.id) }, icon('check', 17), 'Valider la fin')
-      : ['todo', 'sent', 'late', 'check'].includes(st.k) ? h('button', { class: 'btn primary', type: 'button', id: 'vNext', onclick: () => advance(m.id) }, st.k === 'todo' ? 'Facture envoyée' : 'Paiement reçu') : null);
+      : ['valid', 'relance', 'prebill', 'todo', 'sent', 'late', 'check'].includes(st.k) ? h('button', { class: 'btn primary', type: 'button', id: 'vNext', onclick: () => advance(m.id) }, { valid: 'Validée', relance: 'Validée', prebill: 'Préfacturée', todo: 'Facture envoyée' }[st.k] || 'Paiement reçu') : null);
 });
 ICONS.phone = '<path d="M6 4h3.500l1.500 4.500-2 1.500a11 11 0 0 0 5 5l1.500-2 4.500 1.500V18a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2z"/>';
 ICONS.bank = '<path d="M4 9.500 12 5l8 4.500M5.500 10v6.500M9.800 10v6.500M14.200 10v6.500M18.500 10v6.500M4 19.500h16"/>';
@@ -3158,7 +3170,8 @@ const clientSheet = id => {
     add(body,
       h('div', { class: 'field' }, h('label', { for: 'cName' }, 'Nom'), fName, eName),
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRate' }, 'Tarif par jour (€)'), inp('cRate', 'dayRate', { inputmode: 'decimal', placeholder: 'Facultatif' })), h('div', { class: 'field' }, h('label', { for: 'cHour' }, 'Tarif à l’heure (€)'), inp('cHour', 'hourRate', { inputmode: 'decimal', placeholder: 'Facultatif' }))),
-      h('div', { class: 'field' }, switchBtn('cExtra', 'Heures sup payées', d.paysExtra, v => { d.paysExtra = v; })), zBase,
+      h('div', { class: 'field' }, switchBtn('cExtra', 'Heures sup payées', d.paysExtra, v => { d.paysExtra = v; })),
+      h('div', { class: 'field' }, switchBtn('cSteps', 'Validation chef de projet puis préfacture', d.steps, v => { d.steps = v; })), zBase,
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Facture'), zMode), zDay,
       h('div', { class: 'field' }, h('label', { for: 'cPay' }, 'Paiement'), h('select', { class: 'input', id: 'cPay', onchange: e => { d.payDelay = e.target.value; refresh(); } }, Object.entries(E.PAY).map(([k, l]) => h('option', { value: k, selected: k === d.payDelay }, l)))), zAfter,
       h('div', { style: { margin: '-6px 0 18px' } }, hRule),
@@ -3179,7 +3192,7 @@ const clientSheet = id => {
         const next = Object.assign({ monthlyTarget: 0, weekdays: [] }, prev, { name, payer: name, dayRate: cap(d.dayRate), payDelay: rule.payDelay, invoice: rule.invoice });
         for (const k of ['invoiceDay', 'payDays', 'payWeekday']) { if (k in rule) next[k] = rule[k]; else delete next[k]; }
         if (E.num(d.hourRate) > 0) next.hourRate = cap(d.hourRate); else delete next.hourRate;
-        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
+        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.steps = !!d.steps; next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
         for (const k of ['start', 'end']) { if (E.isTime(d[k])) next[k] = d[k]; else delete next[k]; }
         const place = String(d.place || '').trim().slice(0, 80); if (place) next.place = place; else delete next.place;
         const cats = [...new Set(String(d.catsText || '').split(',').map(x => x.trim().slice(0, 30)).filter(Boolean))]; if (cats.length) next.expenseCats = cats; else delete next.expenseCats;
