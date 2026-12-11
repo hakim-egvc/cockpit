@@ -295,7 +295,7 @@ button.sh[aria-pressed=true]>i{background:color-mix(in srgb,var(--gold) 34%,tran
 .btn.danger{color:var(--crit)}
 .btn.icononly{flex:none;width:46px;padding:0}
 .btn[disabled]{opacity:.45;cursor:default}
-.tabs{position:fixed;z-index:30;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:calc(var(--nav-h) + var(--sab));padding:0 4px var(--sab);background:var(--bg);border-top:1px solid var(--card)}
+.tabs{position:fixed;z-index:30;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:calc(var(--nav-h) + var(--sab));padding:0 4px var(--sab);background:var(--bg);border-top:1px solid var(--card)}
 .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;color:var(--ink-2);text-decoration:none;font:500 12.5px/1 var(--font)}
 .tabs a[aria-current=page]{color:var(--gold-text)}
 .fab{position:fixed;z-index:25;right:max(16px,calc(50% - 244px));bottom:calc(var(--nav-h) + 16px + var(--sab));display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--gold);color:var(--gold-ink);box-shadow:0 8px 24px rgba(0,0,0,.5);transition:transform .2s cubic-bezier(.3,.7,.3,1),opacity .16s}
@@ -535,9 +535,8 @@ dialog .toasts{position:static;padding:6px 16px}
   </main>
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
     <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
-    <a href="#planning" data-tab="planning"><span>Planning</span></a>
+    <a href="#planning" data-tab="planning"><span>Missions</span></a>
     <a href="#revenus" data-tab="revenus"><span>Revenus</span></a>
-    <a href="#frais" data-tab="frais"><span>Frais</span></a>
     <a href="#plus" data-tab="plus"><span>Plus</span></a>
   </nav>
   <button class="fab" id="addBtn" type="button" aria-label="Ajouter" hidden></button>
@@ -1387,10 +1386,10 @@ const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const MAX_AMOUNT = 1000000;
 const amountErr = (v, empty) => (!(v > 0) ? empty : (v > MAX_AMOUNT ? 'Montant trop élevé : vérifie ta saisie.' : ''));
 const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
-const ui = { view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net' };
-const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['stats', 'urssaf', 'epargne'];   // les trois derniers s'ouvrent depuis Plus
+const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net' };
+const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
 const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Planning', revenus: 'Revenus', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
+const TITLES = { accueil: 'Accueil', planning: 'Missions', revenus: 'Revenus', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -1873,7 +1872,7 @@ const viewAccueil = c => {
     head.length ? sec(now.length ? (now.length > 1 ? 'Missions du jour' : 'Mission en cours') : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
       td.length ? fold('fTodo', 'À faire', { n: td.length, hot: true }, todoRows(td)) : null,
-      rest.length ? fold('fNext', 'Prochaines missions', { n: rest.length }, rest.slice(0, 5).map(m => missionRow(m, c)), rest.length > 5 ? h('div', { class: 'fold-foot' }, link('nextAll', 'Tout voir au planning', () => go('planning', () => { ui.ym = E.monthOf(rest[0].date); }))) : null) : null)];
+      rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('planning', () => { ui.pm = 'next'; }) }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${meurc(sum(rest))} · voir toutes les missions`)), icon('right', 16)) : null)];
 };
 /* ---------- Revenus : le total de la période, puis ses lignes (un mois) ou ses mois, à déplier ---------- */
 const viewRevenus = c => {
@@ -2144,11 +2143,28 @@ const missionRowBase = (m, c, week) => {
       toClose(m) ? h('small', { class: 'gold', 'data-status': 'close' }, 'Fin de mission') : st.k === 'plan' ? null : h('small', { class: st.tone || null, 'data-status': st.k }, st.label)));
 };
 /* ---------- Planning : le calendrier du mois, puis ses missions ; ses chiffres se déplient ---------- */
+/* ---------- Missions : à venir (par semaine, avec ce qu'il manque pour partir serein) ou le calendrier du mois ---------- */
+const weekOf = d => E.addDays(d, -((E.dow(d) + 6) % 7));
+const viewNext = c => {
+  const up = upcoming(c), wk0 = weekOf(c.today), m30 = up.filter(m => m.date <= E.addDays(c.today, 30));
+  const miss = up.filter(m => m.date <= E.addDays(c.today, 14) && (!m.place || (!geoOk(m) && !hasCp(m.place)) || !E.isTime(m.start)));
+  const groups = []; for (const m of up) { const w = weekOf(m.date); let g = groups.find(x => x.w === w); if (!g) groups.push(g = { w, l: [] }); g.l.push(m); }
+  const wname = w => (w === wk0 ? 'Cette semaine' : w === E.addDays(wk0, 7) ? 'Semaine prochaine' : `Semaine du ${E.dNum(w)}`);
+  if (!up.length) return [none('Aucune mission à venir. Le + en ajoute une.')];
+  return [h('div', { class: 'tiles', id: 'nextTiles' },
+      h('div', { class: 'tile' }, h('span', null, '30 prochains jours'), h('b', null, meurc(sum(m30))), h('small', null, `${E.pl(m30.length, 'mission')} · ${E.nfmt(sum(m30, m => m.days))} j`)),
+      (nx => { const l = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === nx); return h('div', { class: 'tile' }, h('span', null, cap1(E.monthName(nx))), h('b', null, meurc(sum(l))), h('small', null, `${E.pl(l.length, 'mission')} · ${E.nfmt(sum(l, m => m.days))} j`)); })(E.monthOf(E.addDays(E.monthEnd(c.cur), 1)))),
+    miss.length ? h('button', { type: 'button', class: 'card pad closecall', id: 'nextMiss', style: { marginTop: '14px' }, onclick: () => missionView(miss[0].id) }, icon('alert', 18),
+      h('span', null, h('b', null, `${E.pl(miss.length, 'mission')} à compléter`), h('small', null, 'Adresse ou horaires manquants dans les 15 jours')), icon('right', 16)) : null,
+    groups.slice(0, 10).map(g => sec(wname(g.w), side(`${meurc(sum(g.l))} · ${E.nfmt(sum(g.l, m => m.days))} j`, 'wk-' + g.w), card('wl-' + g.w, g.l.map(m => missionRow(m, c, true))))),
+    groups.length > 10 ? h('div', { class: 'sheet-links' }, link('nextCal', 'La suite au calendrier', () => { ui.pm = 'cal'; ui.ym = E.monthOf(groups[10].w); render(); })) : null];
+};
 const viewPlanning = c => {
-  const ym = ui.ym, list = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate), total = sum(list), days = sum(list, m => m.days), timed = list.filter(m => E.missionHours(m) > 0), hours = sum(timed, m => E.missionHours(m));
-  return [periodBar('mois'), calendar(c, ym),
-    list.length ? sec('Missions', side(E.eurc(total), 'wTotal'), card('monthList', list.map(m => missionRow(m, c, true)))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.'),
-    list.length ? h('div', { class: 'folds' }, fold('fStats', 'Chiffres du mois', { pad: true }, kv('Jours travaillés', E.nfmt(days)), kv('Missions', String(list.length)), kv('Par jour', days > 0 ? eur(total / days) : '–', { id: 'wDay' }), hours > 0 ? kv('Par heure', eur(sum(timed) / hours), { id: 'wHour' }) : null)) : null];
+  const seg = h('div', { class: 'seg', id: 'pmSeg', role: 'group', 'aria-label': 'Affichage', style: { marginTop: '6px' } }, [['next', 'À venir'], ['cal', 'Calendrier']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(ui.pm === k), onclick: () => { ui.pm = k; render(); } }, l)));
+  if (ui.pm !== 'cal') return [seg, viewNext(c)];
+  const ym = ui.ym, list = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate), total = sum(list);
+  return [seg, periodBar('mois'), calendar(c, ym),
+    list.length ? sec('Missions', side(meurc(total), 'wTotal'), card('monthList', list.map(m => missionRow(m, c, true)))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.')];
 };
 /* la fiche d'une mission : le montant et son état, l'itinéraire, les infos pratiques, le paiement une fois la facture partie, le net à déplier, puis le bouton de l'étape suivante */
 const missionView = id => liveSheet('Mission', (body, foot) => {
@@ -2719,6 +2735,7 @@ const viewPlus = c => {
   const t = E.wealthTotals(c.s.wealth || {}), y = c.today.slice(0, 4), due = x => x.state === 'due', left = sum(urOf(c).filter(due), r => r.rest) + sum(lateRows(c).filter(due), r => r.rest), saved = prefs.get('backupAt', '');   // l'URSSAF échue (mois passés, rattrapage), pas encore payée
   const nCl = E.clientList(c.cfg).filter(x => !x.archived).length, srcs = Array.isArray(c.cfg.sources) ? c.cfg.sources : [], th = prefs.get('theme', 'dark');
   return [h('div', { class: 'card', id: 'plusMain', style: { marginTop: '10px' } },
+      rowBtn('openFrais', 'receipt', 'Frais', () => go('frais'), null, (v => (v >= 0.5 ? meur(v) : ''))(sum(c.s.moves.filter(x => x.type === 'frais' && E.monthOf(x.date) === c.cur)))),
       rowBtn('openStats', 'chart', 'Stats', () => go('stats', () => { ui.sy = ''; ui.sm = ''; })),
       rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
       rowBtn('saveOpen', 'wallet', 'Épargne', () => go('epargne'), null, eur(t.aside)),
@@ -3474,7 +3491,7 @@ const addNew = () => (ui.view === 'planning' ? missionSheet({}) : ui.view === 'f
 const boot = () => {
   applyTheme(prefs.get('theme', 'dark'));
   $('#addBtn').append(icon('plus', 24)); $('#sheetClose').append(icon('x', 20)); $('#back').append(icon('left', 20));
-  const tabIcons = { accueil: 'dial', planning: 'calendar', revenus: 'euro', frais: 'receipt', plus: 'more' };
+  const tabIcons = { accueil: 'dial', planning: 'calendar', revenus: 'euro', plus: 'more' };
   document.querySelectorAll('#tabs a').forEach(a => a.prepend(icon(tabIcons[a.dataset.tab], 21)));
   $('#addBtn').onclick = addNew;
   $('#sheetClose').onclick = askClose;
