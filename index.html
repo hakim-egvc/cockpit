@@ -550,7 +550,7 @@ dialog .toasts{position:static;padding:6px 16px}
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
     <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
     <a href="#planning" data-tab="planning"><span>Missions</span></a>
-    <a href="#revenus" data-tab="revenus"><span>Revenus</span></a>
+    <a href="#revenus" data-tab="revenus"><span>Facturation</span></a>
     <a href="#plus" data-tab="plus"><span>Plus</span></a>
   </nav>
   <button class="fab" id="addBtn" type="button" aria-label="Ajouter" hidden></button>
@@ -1403,7 +1403,7 @@ const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
 const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net' };
 const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
 const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Missions', revenus: 'Revenus', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
+const TITLES = { accueil: 'Accueil', planning: 'Missions', revenus: 'Facturation', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -1430,8 +1430,9 @@ const context = () => {
     const cl = (cfg.clients || {})[m.clientId], noInv = !!cl && cl.invoice === 'none', inv = m.invoiced === true || noInv, due = dueOf(cfg, m, today);
     const est = !inv && !!cl && cl.payDelay === 'inv' && !(m.payAuto === false && E.isDate(m.payDate));   // pas de date tant que la facture n'est pas partie
     /* un paiement n'est reçu que confirmé. À l'échéance, il attend son « reçu ? » sans changer de date ; dit « pas reçu », il glisse de jour en jour. */
-    const paid = m.paid === true, wait = inv && !paid && m.unpaid !== true && due <= today, when = paid ? (E.isDate(m.paidOn) ? m.paidOn : due) : (wait ? due : (due < today ? today : due));
-    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && !m.noDay, endOn: E.missionEnd(m) });
+    /* facture envoyée = argent compté : il est tenu pour reçu à l'échéance (J+15 pour Fil Rouge), sauf « pas reçu ». Sans facture envoyée, rien n'est compté. */
+    const auto = inv && m.paid !== true && m.unpaid !== true && due <= today, paid = m.paid === true || auto, wait = false, when = m.paid === true ? (E.isDate(m.paidOn) ? m.paidOn : due) : auto ? due : (due < today ? today : due);
+    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: m.paid === true, sure: inv || paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && !m.noDay, endOn: E.missionEnd(m) });
   });
   return { today, cur: E.monthOf(today), cfg, set, rate, goal: E.num(set.monthlyGoal),
     clients: cfg.clients || {}, s: { config: cfg, wealth: S.wealth, moves: S.moves, missions } };
@@ -1483,15 +1484,15 @@ const firstYm = c => c.first || (c.first = [c.cur].concat(c.s.missions.map(m => 
 /* les frais fixes ne courent pas au-delà du dernier mois où quelque chose est saisi */
 const fraisIn = (c, from, to) => { const end = E.monthEnd(lastYm(c)); return E.occurrences(c.s.moves, from, to < end ? to : end).filter(m => m.type === 'frais'); };
 const money = (c, from, to) => {
-  const r = { rev: 0, got: 0, ok: 0, annex: 0, by: new Map(), urssaf: 0, frais: 0, cats: new Map() };
-  for (const m of c.s.missions) if (m.payDate >= from && m.payDate <= to) { const a = E.num(m.amount); r.rev += a; if (m.paid) r.got += a; if (isValidated(m)) r.ok += a; r.by.set(m.clientId, (r.by.get(m.clientId) || 0) + a); }
+  const r = { rev: 0, got: 0, ok: 0, bill: 0, annex: 0, by: new Map(), urssaf: 0, frais: 0, cats: new Map() };
+  for (const m of c.s.missions) if (m.payDate >= from && m.payDate <= to) { const a = E.num(m.amount); r.rev += a; if (m.paid) r.got += a; if (m.sure) r.bill += a; else r.urssaf += a * c.rate; if (isValidated(m)) r.ok += a; r.by.set(m.clientId, (r.by.get(m.clientId) || 0) + a); }   // pas encore facturé : son URSSAF est une estimation
   for (const m of c.s.moves) if (m.type === 'annexe' && m.date >= from && m.date <= to) { const a = E.num(m.amount); r.rev += a; r.annex += a; if (m.date <= c.today) { r.got += a; r.ok += a; } }
   for (const m of fraisIn(c, from, to)) { const a = E.num(m.amount); r.frais += a; r.cats.set(m.category, (r.cats.get(m.category) || 0) + a); }
   for (const u of urOf(c)) {
     const a = E.monthStart(u.ym), b = E.monthEnd(u.ym); if (b < from || a > to) continue;
     if (a >= from && b <= to) { r.urssaf += u.total; continue; }
     /* un mois entamé par des dates au choix : la part d'URSSAF qui va avec l'argent payé entre ces dates */
-    const lo = a > from ? a : from, hi = b < to ? b : to, part = u.all > 0 ? sum(c.s.missions.filter(m => m.payDate >= lo && m.payDate <= hi)) / u.all : (hi === b ? 1 : 0);
+    const lo = a > from ? a : from, hi = b < to ? b : to, part = u.all > 0 ? sum(c.s.missions.filter(m => m.sure && m.payDate >= lo && m.payDate <= hi)) / u.all : (hi === b ? 1 : 0);
     r.urssaf += u.total * Math.min(1, part);
   }
   r.net = r.rev - r.urssaf - r.frais; r.margin = r.rev > 0 ? r.net / r.rev : null; return r;
@@ -1574,7 +1575,7 @@ const pipeline = (c, from, to) => {
   return rows.length ? h('div', { class: 'card pad pipe', id: 'pipeline', style: { marginTop: '18px' } }, rows) : null;
 };
 const isValidated = m => !!m && (m.paid || (m.invoiced && !m.noInv) || (!!m.done && (m.noInv || m.noDay || (!toClose(m) && (!m.steps || !!m.validatedOn)))));
-const split = M => (M.rev >= 0.5 ? legend('split', ['Validé', meur(M.ok)], ['Reçu', meur(M.got)]) : null);
+const split = M => (M.rev >= 0.5 ? legend('split', ['Facturé', meur(M.bill)], M.rev - M.bill >= 0.5 ? ['Pas facturé', meur(M.rev - M.bill)] : null) : null);
 /* une part : le nom, le montant, le pourcentage, et une barre en fond à la mesure de la part */
 const share = o => {
   const r = o.total > 0 ? Math.max(0, Math.min(1, o.v / o.total)) : 0;
@@ -1889,14 +1890,29 @@ const viewAccueil = c => {
       rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('planning', () => { ui.pm = 'next'; }) }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${meurc(sum(rest))} · voir toutes les missions`)), icon('right', 16)) : null)];
 };
 /* ---------- Revenus : le total de la période, puis ses lignes (un mois) ou ses mois, à déplier ---------- */
+/* ---------- Facturation : l'argent compté (facture envoyée, payé à l'échéance), mission par mission, et ce qui ne l'est pas encore ---------- */
+const billInfo = (m, c) => { const cl = c.clients[m.clientId] || {}, n = cl.payDelay === 'inv' ? E.num(cl.payDays == null ? 15 : cl.payDays) : 0; return [m.noInv ? 'Sans facture' : E.isDate(m.invoicedOn) ? `Facture du ${E.dNum(m.invoicedOn)}` : 'Facture envoyée', n ? `J+${n}` : ''].filter(Boolean).join(' · '); };
+const recapBill = (c, list, label) => {
+  const tot = sum(list), l = list.slice().sort((a, b) => (a.payDate < b.payDate ? -1 : a.payDate > b.payDate ? 1 : byDate(a, b)));
+  return [`Encaissements ${label} : ${E.eurc(tot)}`, `URSSAF (${E.nfmt(c.set.urssafRate)} %) : ${E.eurc(tot * c.rate)}`, '',
+    ...l.map(m => `${E.dNum(m.payDate)} · ${clientOf(c, m.clientId).name} · mission du ${E.dNum(m.date)}${spotOf(m) ? `, ${spotOf(m)}` : ''} · ${billInfo(m, c)} · ${E.eurc(m.amount)}`)].join('\n');
+};
+const billRow = (m, c, open) => h('button', { type: 'button', class: 'row', 'data-mission': m.id, 'aria-label': `${clientOf(c, m.clientId).name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
+  dateBlock(m.date, true), h('span', { class: 'row-t' }, who(clientOf(c, m.clientId)), h('small', null, open ? [spotOf(m), statusOf(m, c.today).label].filter(Boolean).join(' · ') : `${m.paid ? 'Payé' : 'Paiement'} le ${E.dNum(m.payDate)} · ${billInfo(m, c)}`)),
+  h('span', { class: 'row-r' }, h('b', null, meurc(m.amount)), open ? null : h('small', { class: m.paid ? 'good' : null }, m.paid ? 'Compté' : 'À venir')));
 const viewRevenus = c => {
-  const p = periodNow(c), M = money(c, p.from, p.to), lines = payLines(c, p.from, p.to), annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate);
-  const parts = [...M.by].map(([id, v]) => ({ cl: clientOf(c, id), v })).sort((a, b) => b.v - a.v), rows = (l, a) => [l.map(r => payRow(r, c)), a.map(m => annexRow(m, c))];
-  const groups = p.months.map(ym => [ym, lines.filter(l => l.ym === ym), annex.filter(m => E.monthOf(m.date) === ym)]).filter(g => g[1].length || g[2].length);
-  return [periodBar('full', c), hero({ id: 'revNum', key: p.key, label: 'CA', value: M.rev, sub: split(M) }), pipeline(c, p.from, p.to),
-    !groups.length ? none(`Aucun revenu ${p.none}.`)
-      : p.months.length === 1 ? h('div', { class: 'card', id: 'payList', style: { marginTop: '22px' } }, rows(groups[0][1], groups[0][2]))
-      : h('div', { class: 'folds', id: 'revMonths' }, groups.map(([ym, l, a]) => fold('rev-' + ym, cap1(E.monthName(ym)) + (ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + ym.slice(0, 4) : ''), { v: E.eurc(sum(l) + sum(a)), temp: true, attrs: { 'data-ym': ym } }, rows(l, a)))),
+  const p = periodNow(c), M = money(c, p.from, p.to), inP = m => m.payDate >= p.from && m.payDate <= p.to;
+  const counted = c.s.missions.filter(m => m.sure && inP(m)).sort((a, b) => (a.payDate < b.payDate ? -1 : a.payDate > b.payDate ? 1 : byDate(a, b)));
+  const notYet = c.s.missions.filter(m => !m.sure && (m.done || m.closed)).sort(byDate);
+  const annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate), base = sum(counted);
+  const due = p.months.length === 1 ? E.monthEnd(E.addMonths(p.months[0], 1)) : '';
+  return [periodBar('full', c),
+    hero({ id: 'revNum', key: p.key, label: 'À déclarer', value: base, sub: base >= 0.5 ? legend('billSplit', ['URSSAF', meur(base * c.rate)], due ? ['Avant le', dateYear(due, c.today)] : null) : null }),
+    h('p', { class: 'hint', style: { margin: '6px 2px 0' } }, 'Seules les factures envoyées comptent, à leur date de paiement (J+15 pour Fil Rouge). Le reste ne se déclare pas.'),
+    sec('Comptées', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none(`Aucune facture envoyée payable ${p.none}.`)),
+    counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
+    notYet.length ? sec('Pas encore comptées', side(meurc(sum(notYet)), 'openTotal'), card('openList', notYet.map(m => billRow(m, c, true)))) : null,
+    notYet.length ? h('p', { class: 'hint', style: { margin: '8px 2px 0' } }, 'Missions faites, facture pas encore envoyée. Elles comptent quand tu envoies la facture.') : null,
     profitBlock(c, p)];
 };
 /* ---------- rentabilité par donneur d'ordre : les missions faites sur la période (date de mission), moins l'URSSAF et leurs frais ---------- */
@@ -2392,7 +2408,7 @@ const fraisSheet = init => {
 /* ---------- URSSAF : par mois d'encaissement. Calcul auto (taux × argent payé ce mois-là) ou montant précis ; un acompte se déduit de ce qui reste à payer. ---------- */
 const urssafRows = c => {
   const by = {}, paid = {}, dec = c.cfg.declared || {};
-  for (const m of c.s.missions) { const k = E.monthOf(m.payDate); by[k] = (by[k] || 0) + E.num(m.amount); if (m.paid) paid[k] = (paid[k] || 0) + E.num(m.amount); }
+  for (const m of c.s.missions) { if (!m.sure) continue; const k = E.monthOf(m.payDate); by[k] = (by[k] || 0) + E.num(m.amount); if (m.paid) paid[k] = (paid[k] || 0) + E.num(m.amount); }   // seules les factures envoyées se déclarent
   return [...new Set(Object.keys(by).concat(Object.keys(dec)))].sort().map(ym => {
     const all = E.num(by[ym]), d = dec[ym], limit = E.monthEnd(E.addMonths(ym, 1)), open = ym < c.cur ? 'due' : 'next';
     const said = !!d && (d.due === true || d.paid != null || E.num(d.ca) > 0 || E.num(d.base) > 0), manual = said && d.paid != null && !d.auto;   // une vraie saisie, pas seulement un acompte
