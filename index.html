@@ -845,6 +845,7 @@ const E = (() => {
       if ('push' in c && c.push !== false) delete c.push;
       for (const k of ['start', 'end']) if (k in c && !isTime(c[k])) delete c[k];
       if ('place' in c) { const v = text(c.place, 80).trim(); if (v) c.place = v; else delete c.place; }
+      for (const [k, max] of [['sundaySpot', 60], ['sundayPlace', 120]]) if (k in c) { const v = text(c[k], max).trim(); if (v) c[k] = v; else delete c[k]; }
       if ('invoice' in c && !INVOICE[c.invoice]) delete c.invoice;
       if ('invoiceDay' in c) { const v = Math.round(num(c.invoiceDay)); if (v >= 1 && v <= 28) c.invoiceDay = v; else delete c.invoiceDay; }
       if ('payDays' in c) { const v = Math.round(num(c.payDays)); if (String(c.payDays).trim() !== '' && v >= 0 && v <= 120) c.payDays = v; else delete c.payDays; }
@@ -3083,6 +3084,7 @@ const missionSheet = init => {
   const client = () => clientList().find(c => c.id === d.clientId) || null, nameOf = id => ((cfg().clients || {})[id] || {}).name || 'Donneur supprimé', noInv = () => { const cl = client(); return !!cl && cl.invoice === 'none'; };
   const eff0 = !!orig && orig.paid === true, due0 = orig ? dueOf(cfg(), orig, today) : today; d.paid = eff0; d.paidOn = eff0 && E.isDate(orig.paidOn) ? orig.paidOn : '';
   let touched = !!orig || !!init.amount, timeTouched = !!orig || !!(d.start || d.end), placeTouched = !!orig || !!d.place, adding = !clientList().length;
+  let spotTouched = !!orig || !!d.spot, sunFilled = false;
   openSheet(orig ? 'Modifier la mission' : 'Nouvelle mission', (body, foot) => {
     const zRep = h('div', { class: 'seg rep', role: 'group', 'aria-label': 'Répéter', id: 'mRep' }), zWds = h('div', { class: 'wds', role: 'group', 'aria-label': 'Jours', id: 'mWds' }), fUntil = h('input', { class: 'input', type: 'date', id: 'mUntil', min: '2020-01-01', max: '2100-12-31' }), zUntil = h('div', { class: 'field', style: { margin: '14px 0 0' } }, h('label', { for: 'mUntil' }, 'Jusqu’au'), fUntil), zScope = h('div', { class: 'seg', role: 'group', 'aria-label': 'Modifier', id: 'mScope' });
     const drawRep = () => {
@@ -3100,7 +3102,7 @@ const missionSheet = init => {
     const hAddr = h('div', { class: 'hint', id: 'mAddrHint' }), eAddr = h('div', { class: 'err', hidden: true });
     const addrHint = () => { const pl = d.place.trim(); hAddr.className = 'hint' + (pl && (!d.geo || !/^\s*\d+/.test(pl)) ? ' gold' : pl ? ' good' : ''); hAddr.textContent = !pl ? 'Tape le numéro et la rue, puis choisis dans la liste' : d.geo && !/^\s*\d+/.test(pl) ? 'Adresse vérifiée, mais sans numéro : ajoute-le pour arriver pile devant' : d.geo ? '✓ Adresse vérifiée, guidage précis' : hasCp(pl) ? 'Choisis l’adresse dans la liste pour un guidage précis' : 'Il manque le code postal : choisis l’adresse dans la liste'; if (d.geo || !pl) setErr(eAddr, null, ''); };
     const zAddr = addrSuggest(fPlace, a => { d.place = a.label; d.geo = { lat: a.lat, lon: a.lon }; fPlace.value = a.label; placeTouched = true; markDirty(); addrHint(); });
-    const fSpot = h('input', { class: 'input', id: 'mSpot', autocomplete: 'off', maxlength: 60, placeholder: 'Ex. Monoprix Jean Jaurès', value: d.spot, oninput: e => { d.spot = e.target.value; } });
+    const fSpot = h('input', { class: 'input', id: 'mSpot', autocomplete: 'off', maxlength: 60, placeholder: 'Ex. Monoprix Jean Jaurès', value: d.spot, oninput: e => { d.spot = e.target.value; spotTouched = true; } });
     const fDesc = h('textarea', { class: 'input', id: 'mDesc', maxlength: 400, rows: 2, placeholder: 'Facultatif', value: d.desc, oninput: e => { d.desc = e.target.value; } });
     const fInvOn = h('input', { class: 'input', type: 'date', id: 'mInvOn', min: '2020-01-01', max: '2100-12-31', value: d.invoicedOn || today }), zInvOn = h('div', { class: 'field', id: 'mInvBox', hidden: true }, h('label', { for: 'mInvOn' }, 'Facture envoyée le'), fInvOn);
     const fPay = h('input', { class: 'input', type: 'date', id: 'mPay', min: '2020-01-01', max: '2100-12-31', value: d.payDate }), hPay = h('div', { class: 'hint', id: 'mPayHint' });
@@ -3139,7 +3141,16 @@ const missionSheet = init => {
           if (ok) { toast('Donneur d’ordre ajouté'); pickClient(id); }
         } }, 'Créer'));
     };
+    /* le dimanche, une nouvelle mission prend le lieu du dimanche du donneur d'ordre, sauf si le lieu a été saisi à la main */
+    const autoSunday = () => {
+      if (orig || placeTouched || spotTouched) return;
+      const cl = client(), on = !!cl && !adding && E.isDate(d.date) && E.dow(d.date) === 0 && !!(cl.sundayPlace || cl.sundaySpot);
+      if (!on && !sunFilled) return;
+      d.spot = on ? cl.sundaySpot || '' : ''; d.place = (on ? cl.sundayPlace : cl && cl.place) || ''; d.geo = null; sunFilled = on;
+      fSpot.value = d.spot; fPlace.value = d.place; addrHint();
+    };
     const refresh = () => {
+      autoSunday();
       const list = clientList(), cl = client();
       zClients.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'opt', 'data-client': c.id, 'aria-pressed': !adding && c.id === d.clientId ? 'true' : 'false', onclick: () => pickClient(c.id) }, h('span', { class: 'dot', style: { '--cc': colorOf(c) } }), c.name)),
         h('button', { type: 'button', class: 'opt dashed', id: 'mNewClient', 'aria-pressed': adding ? 'true' : 'false', onclick: () => { adding = !adding; refresh(); if (adding) setTimeout(() => { const f = $('#ncName'); if (f) f.focus(); }, 30); } }, icon('plus', 16), 'Nouveau'));
@@ -3497,6 +3508,8 @@ const clientSheet = id => {
       moreBox('cMore', 'Horaires, lieu, frais', false, null,
         h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cStart' }, 'Début habituel'), tIn('cStart', 'start')), h('div', { class: 'field' }, h('label', { for: 'cEnd' }, 'Fin habituelle'), tIn('cEnd', 'end'))),
         h('div', { class: 'field' }, h('label', { for: 'cPlace' }, 'Lieu habituel'), inp('cPlace', 'place', { maxlength: 80, placeholder: 'Facultatif' })),
+        h('div', { class: 'field' }, h('label', { for: 'cSunSpot' }, 'Lieu du dimanche'), inp('cSunSpot', 'sundaySpot', { maxlength: 60, placeholder: 'Nom du magasin' })),
+        h('div', { class: 'field' }, h('label', { for: 'cSunPlace' }, 'Adresse du dimanche'), inp('cSunPlace', 'sundayPlace', { maxlength: 120, placeholder: 'Numéro, rue, code postal' })),
         h('div', { class: 'field' }, h('label', { for: 'cCats' }, 'Ses frais propres'), inp('cCats', 'catsText', { maxlength: 160, placeholder: 'Repas, Hôtel, Produits' }), h('div', { class: 'hint' }, 'Séparés par des virgules.'))),
       orig ? h('button', { class: 'btn block danger', style: { marginTop: '10px' }, type: 'button', id: 'cRemove', onclick: async () => {
         if (used) { Store.updateConfig(c => { c.clients[id].archived = !orig.archived; }); closeSheet(); toast(orig.archived ? 'Donneur d’ordre réactivé' : 'Archivé : ses missions restent comptées.'); return; }
@@ -3513,6 +3526,7 @@ const clientSheet = id => {
         delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.steps = !!d.steps; { const rn = String(d.reportName || '').trim().slice(0, 40), re = String(d.reportEmail || '').trim().slice(0, 120); if (rn) next.reportName = rn; else delete next.reportName; if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(re)) next.reportEmail = re; else delete next.reportEmail; next.reportTu = d.reportTu !== false; } next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
         for (const k of ['start', 'end']) { if (E.isTime(d[k])) next[k] = d[k]; else delete next[k]; }
         const place = String(d.place || '').trim().slice(0, 80); if (place) next.place = place; else delete next.place;
+        for (const [k, max] of [['sundaySpot', 60], ['sundayPlace', 120]]) { const v = String(d[k] || '').trim().slice(0, max); if (v) next[k] = v; else delete next[k]; }
         const cats = [...new Set(String(d.catsText || '').split(',').map(x => x.trim().slice(0, 30)).filter(Boolean))]; if (cats.length) next.expenseCats = cats; else delete next.expenseCats;
         delete next.catsText; delete next.presets; delete next.activity;   // plus de missions types ni de nom d'activité : le donneur d'ordre suffit
         if (Number.isInteger(d.slot) && d.slot >= 0 && d.slot < 8) next.slot = d.slot; else if (!id) next.slot = E.nextSlot(c);
