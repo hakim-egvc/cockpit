@@ -1934,11 +1934,14 @@ const viewRevenus = c => {
   const annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate), base = sum(counted);
   const todo = c.s.missions.filter(m => !m.sure && (m.done || m.closed)).sort(byDate), simples = E.activeClients(c.cfg).filter(x => x.simple === true);
   return [periodBar('full', c),
-    hero({ id: 'revNum', key: p.key, label: 'Chiffre d’affaires', value: base, sub: legend('billSplit', ['URSSAF', meur(Math.round(M.urssaf))], ['Net', meur(M.net)]) }),
+    hero({ id: 'revNum', key: p.key, label: 'Chiffre d’affaires', value: base, sub: legend('billSplit', ['URSSAF', meur(Math.round(M.urssaf))], ['Frais', meur(Math.round(M.frais))]) }),
+    h('div', { class: 'folds' }, netFold(M, p)),
     simples.length ? h('div', { class: 'acts' }, simples.map(cl => h('button', { class: 'btn block', type: 'button', 'data-monthpay': cl.id, onclick: () => revenueSheet({ clientId: cl.id }) }, icon('plus', 17), `Montant ${cl.name} du mois`))) : null,
     sec('Encaissé', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none('Rien d’encaissé sur cette période.')),
+    counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
     todo.length ? sec('À facturer', side(meurc(sum(todo)), 'openTotal'), card('openList', todo.map(m => billRow(m, c, true)))) : null,
-    h('div', { class: 'card', style: { marginTop: '24px' } }, rowBtn('goUrssaf', 'bank', 'URSSAF', () => go('urssaf'), null, null), rowBtn('goFrais', 'receipt', 'Frais', () => go('frais'), null, meur(Math.round(M.frais))))];
+    h('div', { class: 'card', style: { marginTop: '24px' } }, rowBtn('goUrssaf', 'bank', 'URSSAF', () => go('urssaf'), null, null), rowBtn('goFrais', 'receipt', 'Frais', () => go('frais'), null, meur(Math.round(M.frais)))),
+    profitBlock(c, p)];
 };
 /* ---------- rentabilité par donneur d'ordre : les missions faites sur la période (date de mission), moins l'URSSAF et leurs frais ---------- */
 const hoursOf = (m, cfg) => { if (m.closed && E.num(m.realH) > 0) return E.num(m.realH); const hh = E.missionHours(m); if (hh > 0 || m.noDay) return hh; const cl = ((cfg && cfg.clients) || {})[m.clientId]; return E.num(m.days) * baseH(cl); };   // sans horaires : la base d'une journée
@@ -2221,8 +2224,15 @@ const byMonth = (list, c, past) => {
     h('div', { class: 'mx-l' }, x.l.map(m => missionCard(m, c, past)))));
 };
 const viewPlanning = c => {
+  if (ui.pm !== 'next') ui.pm = 'cal';
+  const seg = h('div', { class: 'seg', id: 'pmSeg', role: 'group', 'aria-label': 'Affichage', style: { marginTop: '6px' } }, [['cal', 'Mois'], ['next', 'À venir']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(ui.pm === k), onclick: () => { ui.pm = k; render(); window.scrollTo(0, 0); } }, l)));
+  if (ui.pm === 'next') {
+    const now = c.plan.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today), up = now.concat(upcoming(c).filter(m => !now.includes(m))), amt = sum(up.filter(m => !m.free));
+    if (!up.length) return [seg, none('Aucune mission à venir. Le + en ajoute une.')];
+    return [seg, h('div', { class: 'mx-sum', id: 'nextSum' }, amt > 0 ? h('b', null, meurc(amt)) : null, h('small', null, `${amt > 0 ? 'à venir · ' : ''}${E.pl(up.length, 'mission')} · ${E.nfmt(sum(up, m => m.days))} jours`)), byMonth(up, c, false)];
+  }
   const ym = ui.ym, list = c.plan.filter(m => !m.noDay && E.monthOf(m.date) <= ym && E.monthOf(E.missionEnd(m)) >= ym).sort(byDate), days = sum(list, m => m.days);
-  return [periodBar('mois'), calendar(c, ym),
+  return [seg, periodBar('mois'), calendar(c, ym),
     list.length ? h('div', { class: 'mx-m', style: { marginTop: '18px' } }, h('h2', null, 'Missions du mois'), h('span', null, `${E.pl(list.length, 'mission')} · ${E.nfmt(days)} ${days > 1 ? 'jours' : 'jour'}`)) : null,
     list.length ? h('div', { class: 'mx-l', id: 'monthList' }, list.map(m => missionCard(m, c, E.missionEnd(m) < c.today))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.')];
 };
