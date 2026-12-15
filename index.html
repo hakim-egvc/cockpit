@@ -84,7 +84,16 @@ html.locked .app{visibility:hidden}
 .st-t{flex:1;display:flex;flex-direction:column;gap:2px;font-size:15px;font-weight:500}
 .st-t small{font-weight:400;font-size:13px;color:var(--ink-2)}.st-t small.bad{color:var(--crit)}
 .st-on{color:var(--ink-2);font-size:13px}
-.st-back{display:block;margin:4px 16px 10px;color:var(--ink-2);font-size:14px}
+.st-foot{display:flex;padding:6px 16px 14px}
+.card.stepper .st-back{display:inline-flex;align-items:center;gap:7px;width:auto;height:auto;min-height:36px;white-space:nowrap;padding:0 14px 0 11px;border-radius:999px;background:none;box-shadow:inset 0 0 0 1px var(--card-3);color:var(--ink-2);font:500 13.5px/1 var(--font)}
+.card.stepper .st-back:active{background:var(--card-3);color:var(--ink)}
+.card.stepper .st-back svg{flex:none;opacity:.8}
+.fchips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:18px 0 0;padding:2px 0}
+.fchips::-webkit-scrollbar{display:none}
+.fchip{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 13px;border-radius:999px;background:var(--card-2);color:var(--ink-2);font:500 14px/1 var(--font);white-space:nowrap}
+.fchip .n{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--card-3);color:var(--ink);font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.fchip.hot .n{background:var(--gold-soft);color:var(--gold-text)}.fchip.bad .n{background:rgba(239,131,119,.16);color:var(--crit)}
+.fchip[aria-pressed=true]{background:var(--ink);color:var(--bg)}.fchip[aria-pressed=true] .n{background:rgba(0,0,0,.12);color:var(--bg)}
 .dacts .btn.sm.primary{background:var(--gold);color:var(--gold-ink)}
 .dacts .chipbtn{color:var(--gold-text)}
 .dacts .dmain{height:46px;font-size:15.5px}
@@ -1230,6 +1239,7 @@ const h = (tag, props, ...kids) => {
 };
 const add = (el, ...kids) => { for (const k of kids.flat(Infinity)) { if (k == null || k === false || k === '') continue; el.append(k.nodeType ? k : document.createTextNode(fr(k))); } return el; };
 const ICONS = {
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
@@ -1401,7 +1411,7 @@ const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const MAX_AMOUNT = 1000000;
 const amountErr = (v, empty) => (!(v > 0) ? empty : (v > MAX_AMOUNT ? 'Montant trop élevé : vérifie ta saisie.' : ''));
 const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
-const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net' };
+const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
 const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
 const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
 const TITLES = { accueil: 'Accueil', planning: 'Missions', revenus: 'Facturation', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
@@ -1907,9 +1917,26 @@ const viewRevenus = c => {
   const notYet = c.s.missions.filter(m => !m.sure && (m.done || m.closed)).sort(byDate);
   const annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate), base = sum(counted);
   const due = p.months.length === 1 ? E.monthEnd(E.addMonths(p.months[0], 1)) : '';
-  return [periodBar('full', c),
-    hero({ id: 'revNum', key: p.key, label: 'À déclarer', value: base, sub: base >= 0.5 ? legend('billSplit', ['URSSAF', meur(base * c.rate)], due ? ['Avant le', dateYear(due, c.today)] : null) : null }),
-    h('p', { class: 'hint', style: { margin: '6px 2px 0' } }, 'Seules les factures envoyées comptent, à leur date de paiement (J+15 pour Fil Rouge). Le reste ne se déclare pas.'),
+  /* filtres par étape : celles d'avant la facture sont toutes affichées, quelle que soit la période ; facturé et reçu suivent la période */
+  const kOf = m => statusOf(m, c.today).k, F = [
+    ['all', 'Tout', null],
+    ['close', 'À terminer', notYet.filter(m => kOf(m) === 'close'), 'Fin de mission à saisir : horaires réels et notes.'],
+    ['valid', 'À valider', notYet.filter(m => ['valid', 'relance'].includes(kOf(m))), 'En attente du chef de projet. Relance au bout de 7 jours.'],
+    ['prebill', 'À préfacturer', notYet.filter(m => kOf(m) === 'prebill'), 'Validées : reste à les préfacturer.'],
+    ['todo', 'À facturer', notYet.filter(m => kOf(m) === 'todo'), 'Prêtes : envoie la facture pour qu’elles comptent.'],
+    ['sent', 'Facturé', counted.filter(m => !m.paid), `Facture envoyée, paiement attendu ${p.none}.`],
+    ['paid', 'Reçu', counted.filter(m => m.paid), 'Paiement reçu.']];
+  if (!F.some(f => f[0] === ui.bf)) ui.bf = 'all';
+  const cur = F.find(f => f[0] === ui.bf), late = notYet.some(m => kOf(m) === 'relance');
+  const chips = h('div', { class: 'fchips', id: 'billFilter', role: 'group', 'aria-label': 'Filtrer par étape' }, F.filter(f => !f[2] || f[2].length || f[0] === ui.bf).map(([k, l, list]) =>
+    h('button', { type: 'button', class: 'fchip' + (k === 'valid' && late ? ' bad' : ['close', 'valid', 'prebill', 'todo'].includes(k) ? ' hot' : ''), id: 'bf-' + k, 'aria-pressed': String(ui.bf === k), onclick: () => { ui.bf = ui.bf === k ? 'all' : k; render(); } }, l, list ? h('span', { class: 'n' }, String(list.length)) : null)));
+  const head = [periodBar('full', c),
+    hero({ id: 'revNum', key: p.key, label: 'À déclarer', value: base, sub: base >= 0.5 ? legend('billSplit', ['URSSAF', meur(base * c.rate)], due ? ['Avant le', dateYear(due, c.today)] : null) : null }), chips];
+  if (cur[2]) { const l = cur[2], open = ['close', 'valid', 'prebill', 'todo'].includes(cur[0]);
+    return head.concat([sec(cur[1], side(meurc(sum(l)), 'filterTotal'), l.length ? card('filterList', l.map(m => billRow(m, c, open))) : none('Rien à cette étape.')),
+      l.length ? h('p', { class: 'hint', style: { margin: '8px 2px 0' } }, cur[3]) : null]); }
+  return [...head,
+    h('p', { class: 'hint', style: { margin: '12px 2px 0' } }, 'Seules les factures envoyées comptent, à leur date de paiement (J+15 pour Fil Rouge). Le reste ne se déclare pas.'),
     sec('Comptées', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none(`Aucune facture envoyée payable ${p.none}.`)),
     counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
     notYet.length ? sec('Pas encore comptées', side(meurc(sum(notYet)), 'openTotal'), card('openList', notYet.map(m => billRow(m, c, true)))) : null,
@@ -2922,7 +2949,7 @@ const missionSteps = (m, c) => {
       h('span', { class: 'st-d', 'aria-hidden': 'true' }, x.on ? icon('check', 13) : null),
       h('span', { class: 'st-t' }, x.label, x.k === 'validated' && i === next && m.closed ? h('small', { class: sk === 'relance' ? 'bad' : null }, sk === 'relance' ? 'À relancer' : `Avant le ${E.dNum(E.addDays(m.endOn, RELANCE_J))}`) : null),
       h('small', { class: 'st-on' }, x.on && x.on !== 'x' ? E.dNum(x.on) : ''))),
-    any ? h('button', { type: 'button', class: 'link st-back', id: 'vBack', onclick: () => stepBack(m.id) }, '← Revenir à l’étape précédente') : null);
+    any ? h('div', { class: 'st-foot' }, h('button', { type: 'button', class: 'st-back', id: 'vBack', 'aria-label': 'Revenir à l’étape précédente', onclick: () => stepBack(m.id) }, icon('undo', 15), 'Étape précédente')) : null);
 };
 const toClose = m => !!m && !m.noDay && !!m.done && !m.closed && !m.paid && (m.noInv || !m.invoiced) && finished(m);
 const priceTag = (a, id) => h('span', { class: 'adj', id }, h('s', null, E.eurc(a.was)), h('i', { 'aria-hidden': 'true' }, '→'), h('small', { class: a.delta < 0 ? 'bad' : 'good' }, `(${signEur(a.delta)})`));
