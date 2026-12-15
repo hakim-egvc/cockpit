@@ -862,6 +862,8 @@ const E = (() => {
       if ('reportName' in c) { const v = text(c.reportName, 40).trim(); if (v) c.reportName = v; else delete c.reportName; }
       if ('reportEmail' in c) { const v = text(c.reportEmail, 120).trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) c.reportEmail = v; else delete c.reportEmail; }
       if ('reportTu' in c) c.reportTu = c.reportTu === true;
+      if (c.steps === true || /fil\s*rouge/i.test(c.name)) c.simple = true;   // Fil Rouge : planning seul d'office, le CA se saisit une fois par mois
+      delete c.steps; delete c.reportName; delete c.reportEmail; delete c.reportTu;   // plus de validation chef de projet, de préfacture par mission ni de compte rendu
       if ('simple' in c) { if (c.simple === true) c.simple = true; else delete c.simple; }   // planning seul : pas de tarif ni de facture par mission
       clients[id] = c;
     }
@@ -1440,12 +1442,12 @@ const ruleText = cl => {
 const context = () => {
   const today = E.today(), S = Store.S, cfg = S.config || {}, set = E.settingsOf(cfg), rate = E.num(set.urssafRate) / 100;
   const missions = S.missions.map(m => {
-    const cl = (cfg.clients || {})[m.clientId], noInv = !!cl && E.invoiceMode(cl) === 'none', free = !!cl && cl.simple === true && !m.noDay && !(E.num(m.amount) > 0), inv = m.invoiced === true || noInv, due = dueOf(cfg, m, today);
+    const cl = (cfg.clients || {})[m.clientId], noInv = !!cl && E.invoiceMode(cl) === 'none', free = !!cl && cl.simple === true && !m.noDay && m.invoiced !== true && m.paid !== true, inv = m.invoiced === true || noInv, due = dueOf(cfg, m, today);
     const est = !inv && !!cl && cl.payDelay === 'inv' && !(m.payAuto === false && E.isDate(m.payDate));   // pas de date tant que la facture n'est pas partie
     /* un paiement n'est reçu que confirmé. À l'échéance, il attend son « reçu ? » sans changer de date ; dit « pas reçu », il glisse de jour en jour. */
     /* facture envoyée = argent compté : il est tenu pour reçu à l'échéance (J+15 pour Fil Rouge), sauf « pas reçu ». Sans facture envoyée, rien n'est compté. */
     const auto = inv && m.paid !== true && m.unpaid !== true && due <= today, paid = m.paid === true || auto, wait = false, when = m.paid === true ? (E.isDate(m.paidOn) ? m.paidOn : due) : auto ? due : (due < today ? today : due);
-    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: m.paid === true, sure: inv || paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && cl.simple !== true && !m.noDay, free, endOn: E.missionEnd(m) });
+    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: m.paid === true, sure: inv || paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: false, free, endOn: E.missionEnd(m) });
   });
   return { today, cur: E.monthOf(today), cfg, set, rate, goal: E.num(set.monthlyGoal),
     clients: cfg.clients || {}, plan: missions, s: { config: cfg, wealth: S.wealth, moves: S.moves, missions: missions.filter(m => !m.free) } };   // plan : tout l'agenda ; s.missions : ce qui compte en argent (une mission « planning seul » sans montant n'y est pas)
@@ -1578,7 +1580,7 @@ const refreshApp = async () => {
 const MASK = '***\u00a0€', hidden$ = () => !!globalThis.__hm, meur = v => (hidden$() ? MASK : eur(v)), meurc = v => (hidden$() ? MASK : E.eurc(v));
 /* CA validé : le travail est fait et confirmé (fin de mission validée, et accord du chef de projet quand le donneur d'ordre l'exige), ou déjà facturé / payé */
 /* où en est le CA de la période, étape par étape : de la mission finie au paiement */
-const PIPE = [['plan', 'Prévu', ['plan']], ['valid', 'À valider', ['close', 'valid', 'relance']], ['prebill', 'À préfacturer', ['prebill']], ['todo', 'À facturer', ['todo']], ['sent', 'Facturé', ['sent', 'late', 'check']], ['paid', 'Payé', ['paid']]];
+const PIPE = [['plan', 'Prévu', ['plan']], ['valid', 'À terminer', ['close']], ['todo', 'À facturer', ['todo']], ['sent', 'Facturé', ['sent', 'late', 'check']], ['paid', 'Payé', ['paid']]];
 const pipeline = (c, from, to) => {
   const acc = Object.fromEntries(PIPE.map(([k]) => [k, { n: 0, a: 0, bad: 0 }]));
   for (const m of c.s.missions) {
@@ -1895,7 +1897,7 @@ const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
     h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}${m.free ? '' : ', ' + eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, m.free ? null : h('b', null, E.eurc(m.amount)), m.date <= c.today && !m.free ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
-    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today && !m.free ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes ${ptsOf(m.endNote).length}` : 'Notes') : null,
+    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), false ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes ${ptsOf(m.endNote).length}` : 'Notes') : null,
       canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary dmain', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 17), 'Terminer la mission')
         : m.date <= c.today && !m.free ? h('button', { type: 'button', class: 'btn sm chipbtn dmain', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
 };
@@ -1936,8 +1938,6 @@ const viewRevenus = c => {
   const kOf = m => statusOf(m, c.today).k, F = [
     ['all', 'Tout', null],
     ['close', 'À terminer', notYet.filter(m => kOf(m) === 'close'), 'Fin de mission à saisir : horaires réels et notes.'],
-    ['valid', 'À valider', notYet.filter(m => ['valid', 'relance'].includes(kOf(m))), 'En attente du chef de projet. Relance au bout de 7 jours.'],
-    ['prebill', 'À préfacturer', notYet.filter(m => kOf(m) === 'prebill'), 'Validées : reste à les préfacturer.'],
     ['todo', 'À facturer', notYet.filter(m => kOf(m) === 'todo'), 'Prêtes : envoie la facture pour qu’elles comptent.'],
     ['sent', 'Facturé', counted.filter(m => !m.paid), `Facture envoyée, paiement attendu ${p.none}.`],
     ['paid', 'Reçu', counted.filter(m => m.paid), 'Paiement reçu.']];
@@ -1951,7 +1951,7 @@ const viewRevenus = c => {
     return head.concat([sec(cur[1], side(meurc(sum(l)), 'filterTotal'), l.length ? card('filterList', l.map(m => billRow(m, c, open))) : none('Rien à cette étape.')),
       l.length ? h('p', { class: 'hint', style: { margin: '8px 2px 0' } }, cur[3]) : null]); }
   return [...head,
-    h('p', { class: 'hint', style: { margin: '12px 2px 0' } }, 'Seules les factures envoyées comptent, à leur date de paiement (J+15 pour Fil Rouge). Le reste ne se déclare pas.'),
+    h('p', { class: 'hint', style: { margin: '12px 2px 0' } }, 'Comptent : les factures envoyées, à leur date de paiement, et les montants saisis en fin de mois (Fil Rouge).'),
     sec('Comptées', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none(`Aucune facture envoyée payable ${p.none}.`)),
     counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
     notYet.length ? sec('Pas encore comptées', side(meurc(sum(notYet)), 'openTotal'), card('openList', notYet.map(m => billRow(m, c, true)))) : null,
@@ -2270,7 +2270,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
         m.place ? navLink(m, c.set) : null),
       m.contact || m.phone ? h('div', { class: 'mv-r' }, icon('user', 20), h('div', null, h('b', null, m.contact || m.phone), m.contact && m.phone ? h('small', null, m.phone) : null), telLink(m)) : null,
       m.desc ? h('div', { class: 'mv-r mv-top' }, icon('info', 20), h('div', null, h('p', { class: 'mv-desc' }, m.desc))) : null),
-    m.noDay || m.free ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
+    m.noDay || m.free || true ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
       h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('plus', 16), 'Ajouter un point'), m.closed && reportOf(m, c.cfg) ? h('button', { class: 'btn sm primary', type: 'button', id: 'vReport', onclick: () => reportSheet(m.id) }, icon('send', 16), `Compte rendu à ${reportOf(m, c.cfg).reportName || 'envoyer'}`) : null))
       : m.date <= c.today ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('list', 18), h('span', null, h('b', null, 'Notes du compte rendu'), h('small', null, 'Ajoute un point à chaque remarque'))) : null,
     need ? h('button', { type: 'button', class: 'card pad closecall', id: 'vCloseCall', onclick: () => closeMission(m.id) }, icon('clock', 18), h('span', null, h('b', null, 'Mission terminée : valide les vraies heures'), h('small', null, 'Le montant se met à jour, heures sup comprises'))) : null,
@@ -2917,7 +2917,7 @@ const notesSheet = id => {
   });
 };
 /* le compte rendu : des points, et un destinataire réglé sur le donneur d'ordre */
-const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return cl && cl.simple !== true && cl.reportEmail && ptsOf(m.endNote).length ? cl : null; };
+const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return null; };
 const bullets = l => l.map(x => `- ${x.charAt(0).toUpperCase()}${x.slice(1)}`).join('\n');
 const reportMail = (m, cl, points) => {
   const tu = cl.reportTu !== false, who = cl.reportName ? ` ${cl.reportName}` : '', place = spotOf(m) || m.place || cl.name, eve = new Date().getHours() >= 18;
@@ -3150,7 +3150,7 @@ const missionSheet = init => {
     const fDesc = h('textarea', { class: 'input', id: 'mDesc', maxlength: 400, rows: 2, placeholder: 'Facultatif', value: d.desc, oninput: e => { d.desc = e.target.value; } });
     /* planning seul (Fil Rouge) : ni montant ni facture ; la description devient la liste de ce qu'il y a à faire, bien en vue */
     const lblDesc = h('label', { for: 'mDesc' }, 'Description'), zDescField = h('div', { class: 'field', id: 'mDescBox' }, lblDesc, fDesc), zDescTop = h('div', { id: 'mTodoBox', hidden: true }), zDescIn = h('div');
-    const simple = () => { const cl = client(); return !!cl && !adding && cl.simple === true && !(orig && E.num(orig.amount) > 0); };
+    const simple = () => { const cl = client(); return !!cl && !adding && cl.simple === true && !(orig && (orig.invoiced === true || orig.paid === true)); };
     const fInvOn = h('input', { class: 'input', type: 'date', id: 'mInvOn', min: '2020-01-01', max: '2100-12-31', value: d.invoicedOn || today }), zInvOn = h('div', { class: 'field', id: 'mInvBox', hidden: true }, h('label', { for: 'mInvOn' }, 'Facture envoyée le'), fInvOn);
     const fPay = h('input', { class: 'input', type: 'date', id: 'mPay', min: '2020-01-01', max: '2100-12-31', value: d.payDate }), hPay = h('div', { class: 'hint', id: 'mPayHint' });
     const bAuto = h('button', { class: 'link', type: 'button', id: 'mPayAuto', hidden: true, onclick: () => { d.payDate = ''; fPay.value = ''; markDirty(); refresh(); } }, 'Remettre la date automatique');
@@ -3548,11 +3548,7 @@ const clientSheet = id => {
     add(zFull,
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRate' }, 'Tarif par jour (€)'), inp('cRate', 'dayRate', { inputmode: 'decimal', placeholder: 'Facultatif' })), h('div', { class: 'field' }, h('label', { for: 'cHour' }, 'Tarif à l’heure (€)'), inp('cHour', 'hourRate', { inputmode: 'decimal', placeholder: 'Facultatif' }))),
       h('div', { class: 'field' }, switchBtn('cExtra', 'Heures sup payées', d.paysExtra, v => { d.paysExtra = v; })),
-      h('div', { class: 'field' }, switchBtn('cSteps', 'Validation chef de projet puis préfacture', d.steps, v => { d.steps = v; })), zBase,
-      moreBox('cRepBox', 'Compte rendu de fin de mission', !!(d.reportEmail), null,
-        h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRepName' }, 'À qui'), inp('cRepName', 'reportName', { maxlength: 40, placeholder: 'Prénom' })), h('div', { class: 'field' }, h('label', { for: 'cRepMail' }, 'E-mail'), inp('cRepMail', 'reportEmail', { maxlength: 120, type: 'email', inputmode: 'email', placeholder: 'nom@exemple.fr' }))),
-        h('div', { class: 'field' }, switchBtn('cRepTu', 'On se tutoie', d.reportTu !== false, v => { d.reportTu = v; })),
-        h('div', { class: 'hint' }, 'À la fin d’une mission avec des notes, le compte rendu est prêt à envoyer.')),
+      zBase,
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Facture'), zMode), zDay,
       h('div', { class: 'field' }, h('label', { for: 'cPay' }, 'Paiement'), h('select', { class: 'input', id: 'cPay', onchange: e => { d.payDelay = e.target.value; refresh(); } }, Object.entries(E.PAY).map(([k, l]) => h('option', { value: k, selected: k === d.payDelay }, l)))), zAfter,
       h('div', { style: { margin: '-6px 0 18px' } }, hRule));
@@ -3579,7 +3575,7 @@ const clientSheet = id => {
         const next = Object.assign({ monthlyTarget: 0, weekdays: [] }, prev, { name, payer: name, dayRate: cap(d.dayRate), payDelay: rule.payDelay, invoice: rule.invoice });
         for (const k of ['invoiceDay', 'payDays', 'payWeekday']) { if (k in rule) next[k] = rule[k]; else delete next[k]; }
         if (E.num(d.hourRate) > 0) next.hourRate = cap(d.hourRate); else delete next.hourRate;
-        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; next.steps = !!d.steps; { const rn = String(d.reportName || '').trim().slice(0, 40), re = String(d.reportEmail || '').trim().slice(0, 120); if (rn) next.reportName = rn; else delete next.reportName; if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(re)) next.reportEmail = re; else delete next.reportEmail; next.reportTu = d.reportTu !== false; } next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
+        delete next.payBy; delete next.paysExtra; next.extraPaid = !!d.paysExtra; delete next.steps; delete next.reportName; delete next.reportEmail; delete next.reportTu; next.dayHours = Math.max(1, Math.min(24, E.num(d.dayHours) || 8));
         for (const k of ['start', 'end']) { if (E.isTime(d[k])) next[k] = d[k]; else delete next[k]; }
         const place = String(d.place || '').trim().slice(0, 80); if (place) next.place = place; else delete next.place;
         for (const [k, max] of [['sundaySpot', 60], ['sundayPlace', 120]]) { const v = String(d[k] || '').trim().slice(0, max); if (v) next[k] = v; else delete next[k]; }
