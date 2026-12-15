@@ -1566,7 +1566,9 @@ const refreshApp = async () => {
   try {
     if (window.cockpitSync) await window.cockpitSync.sync();
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
-    if (reg) { await reg.update(); if (reg.installing || reg.waiting) { toast('Nouvelle version : rechargement…', { icon: 'refresh' }); setTimeout(() => location.reload(), 700); return; } }
+    /* une nouvelle version peut s'installer et prendre la main très vite (skipWaiting) : on guette aussi le changement de contrôleur */
+    let swapped = false; const onSwap = () => { swapped = true; }; if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', onSwap, { once: true });
+    if (reg) { await reg.update(); await new Promise(r => setTimeout(r, 300)); if (reg.installing || reg.waiting || swapped) { toast('Nouvelle version : rechargement…', { icon: 'refresh' }); setTimeout(() => location.reload(), 700); return; } }
     const n = window.cockpitSync ? window.cockpitSync.pending() : 0;
     if (window.cockpitSync && !window.cockpitSync.st.session) { toast('Reconnecte-toi pour synchroniser', { icon: 'info' }); return; }
     toast(n ? `${n} saisie${n > 1 ? 's' : ''} encore en attente` : 'À jour', { icon: n ? 'info' : 'check' });
