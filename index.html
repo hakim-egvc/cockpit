@@ -703,7 +703,7 @@ const E = (() => {
   const durText = v => { const mn = Math.round(num(v) * 60), H = Math.floor(mn / 60), M = mn % 60; return M ? `${H} h ${pad(M)}` : `${H} h`; };
   const lastWeekday = (ym, wd) => { let d = monthEnd(ym); while (dow(d) !== wd) d = addDays(d, -1); return d; };
   /* ---------- facturation et paiement, par donneur d'ordre ---------- */
-  const invoiceMode = c => (c && INVOICE[c.invoice] ? c.invoice : 'demand');
+  const invoiceMode = c => (c && c.simple === true ? 'none' : (c && INVOICE[c.invoice] ? c.invoice : 'demand'));   // « planning seul » : jamais de facture par mission
   const invoiceDate = (c, ym) => `${ym}-${pad(Math.max(1, Math.min(28, Math.round(num(c && c.invoiceDay)) || 10)))}`;   // facture mensuelle : son jour d'envoi dans le mois donné
   /* paiement compté depuis la facture : N jours après son envoi, puis le premier jour de la semaine choisi (le jeudi, par exemple) */
   const invoicePay = (c, sent) => { let d = addDays(sent, c && c.payDays != null && c.payDays !== '' ? Math.max(0, Math.min(120, Math.round(num(c.payDays)))) : 15); const wd = c ? c.payWeekday : null; if (Number.isInteger(wd) && wd >= 0 && wd <= 6) while (dow(d) !== wd) d = addDays(d, 1); return d; };
@@ -862,12 +862,14 @@ const E = (() => {
       if ('reportName' in c) { const v = text(c.reportName, 40).trim(); if (v) c.reportName = v; else delete c.reportName; }
       if ('reportEmail' in c) { const v = text(c.reportEmail, 120).trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) c.reportEmail = v; else delete c.reportEmail; }
       if ('reportTu' in c) c.reportTu = c.reportTu === true;
+      if ('simple' in c) { if (c.simple === true) c.simple = true; else delete c.simple; }   // planning seul : pas de tarif ni de facture par mission
       clients[id] = c;
     }
     cfg.clients = clients;
     const sk = {}; if (isObj(cfg.skips)) for (const ym of Object.keys(cfg.skips)) if (YM.test(ym) && isObj(cfg.skips[ym])) sk[ym] = cfg.skips[ym]; cfg.skips = sk;
     if ('sharedCats' in cfg) { const l = texts(cfg.sharedCats); if (l.length) cfg.sharedCats = l; else delete cfg.sharedCats; }
     cfg.sources = texts(cfg.sources);
+    { const pr = {}; if (isObj(cfg.pre)) for (const k of Object.keys(cfg.pre).sort().slice(-300)) if (/^[\w-]{1,40}:\d{4}-\d{2}$/.test(k) && isDate(cfg.pre[k])) pr[k] = cfg.pre[k]; if (Object.keys(pr).length) cfg.pre = pr; else delete cfg.pre; }   // préfacturation envoyée, par donneur d'ordre et par mois
     const dc = {}; if (isObj(cfg.declared)) for (const ym of Object.keys(cfg.declared)) if (YM.test(ym) && isObj(cfg.declared[ym])) { const x = cfg.declared[ym], o = { ca: num(x.ca), at: text(x.at, 10) }; for (const k of ['paid', 'base']) if (k in x) o[k] = Math.max(0, Math.min(MAXN, num(x[k]))); if (x.due === true) o.due = true; if (x.auto === true) o.auto = true; if (num(x.part) > 0) o.part = Math.min(MAXN, num(x.part)); dc[ym] = o; } cfg.declared = dc;
     /* les rattrapages d'URSSAF : un montant par mois de paiement, avec sa date une fois payé */
     const cu = {}; if (isObj(cfg.catchup)) for (const ym of Object.keys(cfg.catchup)) if (YM.test(ym) && isObj(cfg.catchup[ym])) { const a = Math.max(0, Math.min(MAXN, num(cfg.catchup[ym].amount))), at = text(cfg.catchup[ym].at, 10); if (a > 0) { cu[ym] = { amount: a, at: isDate(at) ? at : '' }; if (!isDate(at) && num(cfg.catchup[ym].part) > 0) cu[ym].part = Math.min(a, num(cfg.catchup[ym].part)); } } cfg.catchup = cu;
@@ -1438,15 +1440,15 @@ const ruleText = cl => {
 const context = () => {
   const today = E.today(), S = Store.S, cfg = S.config || {}, set = E.settingsOf(cfg), rate = E.num(set.urssafRate) / 100;
   const missions = S.missions.map(m => {
-    const cl = (cfg.clients || {})[m.clientId], noInv = !!cl && cl.invoice === 'none', inv = m.invoiced === true || noInv, due = dueOf(cfg, m, today);
+    const cl = (cfg.clients || {})[m.clientId], noInv = !!cl && E.invoiceMode(cl) === 'none', free = !!cl && cl.simple === true && !m.noDay && !(E.num(m.amount) > 0), inv = m.invoiced === true || noInv, due = dueOf(cfg, m, today);
     const est = !inv && !!cl && cl.payDelay === 'inv' && !(m.payAuto === false && E.isDate(m.payDate));   // pas de date tant que la facture n'est pas partie
     /* un paiement n'est reçu que confirmé. À l'échéance, il attend son « reçu ? » sans changer de date ; dit « pas reçu », il glisse de jour en jour. */
     /* facture envoyée = argent compté : il est tenu pour reçu à l'échéance (J+15 pour Fil Rouge), sauf « pas reçu ». Sans facture envoyée, rien n'est compté. */
     const auto = inv && m.paid !== true && m.unpaid !== true && due <= today, paid = m.paid === true || auto, wait = false, when = m.paid === true ? (E.isDate(m.paidOn) ? m.paidOn : due) : auto ? due : (due < today ? today : due);
-    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: m.paid === true, sure: inv || paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && !m.noDay, endOn: E.missionEnd(m) });
+    return Object.assign({}, m, { due, est, noInv, invoiced: inv, paid, paidSet: m.paid === true, sure: inv || paid, wait, payDate: when, paidOn: paid ? when : '', done: E.missionEnd(m) <= today, steps: !!cl && cl.steps === true && cl.simple !== true && !m.noDay, free, endOn: E.missionEnd(m) });
   });
   return { today, cur: E.monthOf(today), cfg, set, rate, goal: E.num(set.monthlyGoal),
-    clients: cfg.clients || {}, s: { config: cfg, wealth: S.wealth, moves: S.moves, missions } };
+    clients: cfg.clients || {}, plan: missions, s: { config: cfg, wealth: S.wealth, moves: S.moves, missions: missions.filter(m => !m.free) } };   // plan : tout l'agenda ; s.missions : ce qui compte en argent (une mission « planning seul » sans montant n'y est pas)
 };
 const clientOf = (c, id) => (c.clients[id] ? Object.assign({ id }, c.clients[id]) : { id, name: 'Donneur supprimé', slot: -1, code: '?' });
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
@@ -1490,8 +1492,8 @@ const shiftPeriod = dir => {
 };
 /* L'argent d'une période, compté le mois où il est payé : les revenus (reçus ou attendus), l'URSSAF de ces mois-là, les frais à leur date. */
 const urOf = c => c.ur || (c.ur = urssafRows(c));
-const lastYm = c => c.last || (c.last = [c.cur].concat(c.s.missions.map(m => E.monthOf(m.date)), c.s.missions.map(m => E.monthOf(m.payDate)), c.s.moves.map(m => E.monthOf(m.date))).sort().pop());
-const firstYm = c => c.first || (c.first = [c.cur].concat(c.s.missions.map(m => E.monthOf(m.date)), c.s.missions.map(m => E.monthOf(m.payDate)), c.s.moves.map(m => E.monthOf(m.date)), Object.keys(c.cfg.declared || {})).sort()[0]);
+const lastYm = c => c.last || (c.last = [c.cur].concat(c.plan.map(m => E.monthOf(m.date)), c.s.missions.map(m => E.monthOf(m.payDate)), c.s.moves.map(m => E.monthOf(m.date))).sort().pop());
+const firstYm = c => c.first || (c.first = [c.cur].concat(c.plan.map(m => E.monthOf(m.date)), c.s.missions.map(m => E.monthOf(m.payDate)), c.s.moves.map(m => E.monthOf(m.date)), Object.keys(c.cfg.declared || {})).sort()[0]);
 /* les frais fixes ne courent pas au-delà du dernier mois où quelque chose est saisi */
 const fraisIn = (c, from, to) => { const end = E.monthEnd(lastYm(c)); return E.occurrences(c.s.moves, from, to < end ? to : end).filter(m => m.type === 'frais'); };
 const money = (c, from, to) => {
@@ -1787,7 +1789,7 @@ const paySheet = key => {
 /* la prochaine mission : celle en cours, sinon la suivante. Une mission du jour dont l'heure de fin est passée laisse la place. */
 const upcoming = c => {
   const n = new Date(), now = `${E.pad(n.getHours())}:${E.pad(n.getMinutes())}`;
-  return c.s.missions.filter(m => { if (m.noDay) return false; const end = E.missionEnd(m); return end > c.today || (end === c.today && !(E.isTime(m.start) && E.isTime(m.end) && m.end > m.start && m.end <= now)); })
+  return c.plan.filter(m => { if (m.noDay) return false; const end = E.missionEnd(m); return end > c.today || (end === c.today && !(E.isTime(m.start) && E.isTime(m.end) && m.end > m.start && m.end <= now)); })
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.start || '').localeCompare(String(b.start || ''))));
 };
 
@@ -1855,6 +1857,16 @@ const prebillSheet = cid => {
     add(foot, h('button', { class: 'btn primary', type: 'button', id: 'preDone', onclick: () => stepAll(l.map(m => m.id), 'prebilledOn', 'préfacturée') }, icon('check', 18), 'Préfacturées'));
   });
 };
+/* les donneurs d'ordre « planning seul » (Fil Rouge) : la préfacturation part le 7, et en fin de mois on saisit d'un coup ce qui a été payé */
+const simpleTodos = (c, out) => {
+  const day = +c.today.slice(8), last = +E.monthEnd(c.cur).slice(8), prevYm = E.addMonths(c.cur, -1);
+  for (const cl of E.activeClients(c.cfg).filter(x => x.simple === true)) {
+    const mine = c.plan.filter(m => m.clientId === cl.id && !m.noDay), worked = ym => mine.some(m => E.monthOf(m.date) === ym), key = `${cl.id}:${c.cur}`;
+    if (day >= 7 && (worked(prevYm) || worked(c.cur)) && !(c.cfg.pre || {})[key]) out.push({ icon: 'receipt', title: `Préfacturer ${cl.name}`, sub: 'À envoyer le 7 de chaque mois', bad: day > 10, btn: 'envoyée', act: () => Store.updateConfig(x => { x.pre = Object.assign({}, x.pre); x.pre[key] = c.today; }), open: () => go('planning'), row: { 'data-pre': cl.id }, on: { 'data-present': cl.id } });
+    const paid = c.s.missions.some(m => m.noDay && m.clientId === cl.id && E.monthOf(m.date) === c.cur);
+    if (day >= last - 2 && (worked(c.cur) || worked(prevYm)) && !paid) out.push({ icon: 'wallet', title: `Saisir ce que ${cl.name} t’a payé`, sub: `Un seul montant pour ${E.monthName(c.cur)}`, btn: 'saisir', sheet: true, act: () => revenueSheet({ clientId: cl.id }), open: () => revenueSheet({ clientId: cl.id }), row: { 'data-month-pay': cl.id }, on: { 'data-monthpaid': cl.id } });
+  }
+};
 /* à faire : les factures à envoyer, l'URSSAF des mois passés, les paiements en retard. Rien à faire : le bloc disparaît. */
 const todos = c => {
   const out = [], tc = new Map();
@@ -1869,6 +1881,7 @@ const todos = c => {
   for (const r of lateRows(c).filter(x => x.state === 'due')) out.push({ icon: 'bank', title: 'Payer le rattrapage URSSAF', sub: `${r.part > 0 ? 'Reste ' : ''}${E.eurc(r.rest)}, avant le ${dateYear(r.limit, c.today)}`, bad: c.today > r.limit, btn: 'payé', act: () => payLate(r, true), open: () => urssafEntry({ ym: r.ym, late: true }), row: { 'data-todo-late': r.ym }, on: { 'data-paylate': r.ym } });
 
   for (const l of payLines(c).filter(x => x.k === 'late')) out.push({ icon: 'alert', title: `Encaisser ${l.cl.name}`, sub: `${E.eurc(l.amount)}, en retard`, bad: true, btn: 'paiement reçu', sheet: true, act: () => receiveLine(l.key), open: () => paySheet(l.key), row: { 'data-late': l.key }, on: { 'data-received': l.key } });
+  simpleTodos(c, out);
   return out;
 };
 /* une case à cocher devant chaque action ; la ligne ouvre le détail */
@@ -1879,10 +1892,10 @@ const todoRows = l => l.map(t => h('div', Object.assign({ class: 'row todo' }, t
 const dayCard = (m, c, i) => {
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), sub = [m.date > c.today ? cap1(E.dShort(m.date)) : '', end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ');
   return h('div', { class: 'card day', id: i ? null : 'todayMission', 'data-card': m.id },
-    h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)), m.date <= c.today ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
-    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes ${ptsOf(m.endNote).length}` : 'Notes') : null,
+    h('button', { type: 'button', class: 'row', 'aria-label': `Mission ${cl.name}${m.free ? '' : ', ' + eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) }, h('span', { class: 'row-t' }, who(cl), h('small', null, sub || 'Horaires à ajouter')), h('span', { class: 'row-r' }, m.free ? null : h('b', null, E.eurc(m.amount)), m.date <= c.today && !m.free ? h('small', { class: m.closed ? 'gold' : null }, m.closed ? 'Terminée' : finished(m) ? 'À terminer' : 'En cours') : null)),
+    h('div', { class: 'dacts' }, m.place && !m.closed ? navLink(m, c.set) : null, telLink(m), h('button', { type: 'button', class: 'btn sm', 'data-frais': m.id, 'aria-label': `Ajouter des frais à la mission ${cl.name}`, onclick: () => fraisSheet({ missionId: m.id }) }, icon('receipt', 15), 'Frais'), m.date <= c.today && !m.free ? h('button', { type: 'button', class: 'btn sm', 'data-notes': m.id, 'aria-label': `Notes de la mission ${cl.name}`, onclick: () => notesSheet(m.id) }, icon('list', 15), m.endNote ? `Notes ${ptsOf(m.endNote).length}` : 'Notes') : null,
       canFinish(m, c.today) ? h('button', { type: 'button', class: 'btn sm primary dmain', 'data-finish': m.id, onclick: () => closeMission(m.id) }, icon('check', 17), 'Terminer la mission')
-        : m.date <= c.today ? h('button', { type: 'button', class: 'btn sm chipbtn dmain', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
+        : m.date <= c.today && !m.free ? h('button', { type: 'button', class: 'btn sm chipbtn dmain', onclick: () => missionView(m.id) }, statusOf(m, c.today).label) : null));
 };
 /* le net de la période : ce qu'il reste des revenus une fois l'URSSAF et les frais retirés. Replié, il tient en une ligne. */
 const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pad: true },
@@ -1891,14 +1904,14 @@ const netFold = (M, p) => fold('fNet', 'Net', { v: meur(M.net), tone: 'gold', pa
   kv('Frais', hidden$() ? MASK : neg(Math.round(M.frais)), { id: 'tFrais', onclick: () => go('frais') }));
 /* ---------- Accueil : les revenus de la période, la mission du jour (ou la prochaine) ; le reste se déplie ---------- */
 const viewAccueil = c => {
-  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = c.s.missions.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today).sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
+  const p = periodNow(c), M = money(c, p.from, p.to), goal = c.goal * p.goalN, td = todos(c), up = upcoming(c), now = c.plan.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today).sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))), later = up.filter(m => m.date > c.today), head = now.length ? now : later.slice(0, 1), rest = now.length ? later : later.slice(1);
   return [periodBar('full', c),
     hero({ id: 'heroNum', key: p.key, label: 'CA', value: M.rev, sub: split(M), go: () => go('revenus'), side: goal > 0 ? h('button', { class: 'hchip', type: 'button', id: 'goalBtn', 'aria-label': `Objectif : ${eur(goal)}. Modifier`, onclick: goalSheet }, (hidden$() ? 'Objectif' : `${pc(M.rev / goal)} de l’objectif`)) : null }),
     h('div', { class: 'folds' }, netFold(M, p)),
     head.length ? sec(now.length ? (now.length > 1 ? 'Missions du jour' : 'Mission en cours') : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => dayCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
       td.length ? fold('fTodo', 'À faire', { n: td.length, hot: true }, todoRows(td)) : null,
-      rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('planning', () => { ui.pm = 'next'; }) }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${meurc(sum(rest))} · voir toutes les missions`)), icon('right', 16)) : null)];
+      rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('planning', () => { ui.pm = 'next'; }) }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${sum(rest) > 0 ? meurc(sum(rest)) + ' · ' : ''}voir toutes les missions`)), icon('right', 16)) : null)];
 };
 /* ---------- Revenus : le total de la période, puis ses lignes (un mois) ou ses mois, à déplier ---------- */
 /* ---------- Facturation : l'argent compté (facture envoyée, payé à l'échéance), mission par mission, et ce qui ne l'est pas encore ---------- */
@@ -2106,6 +2119,7 @@ const addSheet = () => openSheet('Ajouter', body => { add(body, caps.sample ? ph
 /* statut d'une mission : à facturer, facturée, payée. Un appui fait avancer d'un cran, l'annulation est dans le message. */
 const RELANCE_J = 7;   // sans validation 7 jours après la fin : relancer le chef de projet
 const statusOf = (m, today) => {
+  if (m.free) return { k: 'plan', label: m.done ? 'Fait' : 'Prévu', tone: '' };   // planning seul : rien à valider, préfacturer ni facturer
   if (m.paid) return { k: 'paid', label: 'Reçu', tone: 'good' };
   if (!m.invoiced && m.done && m.steps) {   // fin de mission (horaires réels), puis validation par le chef de projet, puis préfacture, puis facture
     if (!m.closed) return toClose(m) ? { k: 'close', label: 'Fin de mission', tone: 'gold' } : { k: 'plan', label: 'En cours', tone: '' };
@@ -2133,14 +2147,14 @@ const advance = id => {
   toast(msg, { icon: ic, ms: 4600, action: { label: 'Annuler', fn: () => Store.saveMission(prev) } });
 };
 const openDay = date => {
-  const c = context(), items = (E.dayIndex(c.s.missions).get(date) || []).map(x => x.m);
+  const c = context(), items = (E.dayIndex(c.plan).get(date) || []).map(x => x.m);
   if (!items.length) { missionSheet({ date }); return; }
   if (items.length === 1) { missionView(items[0].id); return; }
   openSheet(cap1(E.dShort(date)), (body, foot) => { add(body, h('div', { class: 'list' }, items.map(m => missionRow(m, c)))); add(foot, h('button', { class: 'btn primary', type: 'button', onclick: () => missionSheet({ date }) }, 'Ajouter')); });
 };
 /* le mois : un point de couleur par donneur d'ordre sous les jours de mission, aujourd'hui cerclé d'or. Un appui ouvre le jour. */
 const calendar = (c, ym) => {
-  const idx = E.dayIndex(c.s.missions);
+  const idx = E.dayIndex(c.plan);
   return h('div', { class: 'card cal-card', id: 'calendar' }, h('div', { class: 'cal' }, [1, 2, 3, 4, 5, 6, 0].map(d => h('span', { class: 'wd', 'aria-hidden': 'true' }, E.WD1[d])),
     E.monthWeeks(ym).flatMap(ws => Array.from({ length: 7 }, (_, i) => E.addDays(ws, i))).map(d => {
       if (E.monthOf(d) !== ym) return h('span');
@@ -2197,7 +2211,7 @@ const missionRowBase = (m, c, week) => {
   const sub = m.noDay ? 'Hors planning' : [end !== m.date ? `jusqu’au ${E.dNum(end)}` : '', E.hoursText(m), spotOf(m)].filter(Boolean).join(', ') || (E.num(m.days) < 1 ? 'Demi-journée' : 'Journée');
   return h('button', { type: 'button', class: 'row', 'data-mission': m.id, 'aria-label': `${m.noDay ? 'Revenu' : 'Mission'} ${cl.name} du ${E.dShort(m.date)}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
     dateBlock(m.date, !week), h('span', { class: 'row-t' }, who(cl), h('small', null, sub)),
-    h('span', { class: 'row-r' }, h('b', null, E.eurc(m.amount)),
+    h('span', { class: 'row-r' }, m.free ? null : h('b', null, E.eurc(m.amount)),
       toClose(m) ? h('small', { class: 'gold', 'data-status': 'close' }, 'Fin de mission') : st.k === 'plan' ? null : h('small', { class: st.tone || null, 'data-status': st.k }, st.label)));
 };
 /* ---------- Planning : le calendrier du mois, puis ses missions ; ses chiffres se déplient ---------- */
@@ -2210,42 +2224,42 @@ const missionCard = (m, c, past) => {
   const info = [end !== m.date ? `${E.dNum(m.date)} → ${E.dNum(end)}` : '', E.isTime(m.start) ? E.hoursText(m) : '', city && !place.includes(city) ? city : ''].filter(Boolean).join(' · ') || (E.num(m.days) < 1 ? 'Demi-journée' : 'Journée');
   const warn = past || n >= 15 ? '' : !m.place ? 'Adresse à ajouter' : !geoOk(m) && !hasCp(m.place) ? 'Code postal manquant' : !E.isTime(m.start) ? 'Horaires à préciser' : '';
   const chip = past ? (toClose(m) ? ['Fin de mission', 'gold'] : [st.label, st.tone]) : [E.num(m.days) > 1 ? `${E.nfmt(m.days)} jours` : '', ''];
-  const card = h('button', { type: 'button', class: 'mc', 'data-mission': m.id, style: { '--cc': colorOf(cl) }, 'aria-label': `${cl.name}, ${E.dShort(m.date)}, ${place}, ${eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
+  const card = h('button', { type: 'button', class: 'mc', 'data-mission': m.id, style: { '--cc': colorOf(cl) }, 'aria-label': `${cl.name}, ${E.dShort(m.date)}, ${place}${m.free ? '' : ', ' + eur(m.amount)}. Ouvrir`, onclick: () => missionView(m.id) },
     h('span', { class: 'mc-d' }, h('b', null, String(+m.date.slice(8))), h('span', null, E.WD[E.dow(m.date)].replace('.', ''))),
     h('span', { class: 'mc-m' }, h('span', { class: 'mc-top' }, h('i'), cl.name, when ? h('span', { class: 'soon' }, '· ' + when) : null), h('b', null, place), h('small', null, info),
       warn ? h('span', { class: 'mc-w' }, icon('alert', 13), warn) : null),
-    h('span', { class: 'mc-r' }, h('b', null, meurc(m.amount)), chip[0] ? h('small', { class: chip[1] || null }, chip[0]) : null));
+    h('span', { class: 'mc-r' }, m.free ? null : h('b', null, meurc(m.amount)), chip[0] ? h('small', { class: chip[1] || null }, chip[0]) : null));
   return swipe(card, [m.place ? { icon: 'send', label: 'Y aller', cls: 'nav', fn: () => openUrl(navUrl(m, c.set)) } : null, { icon: 'edit', label: 'Modifier', fn: () => missionSheet({ id: m.id }) }, { icon: 'trash', label: 'Supprimer', cls: 'del', fn: () => delMission(m) }]);
 };
 const byMonth = (list, c, past) => {
   const g = []; for (const m of list) { const ym = E.monthOf(m.date); let x = g.find(y => y.ym === ym); if (!x) g.push(x = { ym, l: [] }); x.l.push(m); }
-  return g.map(x => h('section', { 'data-ym': x.ym }, h('div', { class: 'mx-m' }, h('h2', null, cap1(E.monthName(x.ym)) + (x.ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + x.ym.slice(0, 4) : '')), h('span', null, `${meurc(sum(x.l))} · ${E.pl(x.l.length, 'mission')}`)),
+  return g.map(x => h('section', { 'data-ym': x.ym }, h('div', { class: 'mx-m' }, h('h2', null, cap1(E.monthName(x.ym)) + (x.ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + x.ym.slice(0, 4) : '')), h('span', null, [sum(x.l) > 0 ? meurc(sum(x.l)) : '', E.pl(x.l.length, 'mission')].filter(Boolean).join(' · '))),
     h('div', { class: 'mx-l' }, x.l.map(m => missionCard(m, c, past)))));
 };
 const viewPlanning = c => {
   const seg = h('div', { class: 'seg', id: 'pmSeg', role: 'group', 'aria-label': 'Affichage', style: { marginTop: '6px' } }, [['next', 'À venir'], ['past', 'Passées'], ['cal', 'Calendrier']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(ui.pm === k), onclick: () => { ui.pm = k; render(); window.scrollTo(0, 0); } }, l)));
   if (ui.pm === 'cal') {
-    const ym = ui.ym, list = c.s.missions.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate);
+    const ym = ui.ym, list = c.plan.filter(m => !m.noDay && E.monthOf(m.date) === ym).sort(byDate);
     return [seg, periodBar('mois'), calendar(c, ym), list.length ? h('div', { class: 'mx-l', id: 'monthList', style: { marginTop: '16px' } }, list.map(m => missionCard(m, c, m.date < c.today))) : none('Aucune mission ce mois-ci. Touche un jour pour en ajouter une.')];
   }
   if (ui.pm === 'past') {
-    const list = c.s.missions.filter(m => !m.noDay && (E.missionEnd(m) < c.today || m.closed)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 40);
+    const list = c.plan.filter(m => !m.noDay && (E.missionEnd(m) < c.today || m.closed)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 40);
     return [seg, list.length ? byMonth(list, c, true) : none('Aucune mission passée.')];
   }
-  const now = c.s.missions.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today), up = now.concat(upcoming(c).filter(m => !now.includes(m)));
+  const now = c.plan.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today), up = now.concat(upcoming(c).filter(m => !now.includes(m)));
   if (!up.length) return [seg, none('Aucune mission à venir. Le + en ajoute une.')];
   return [seg, h('div', { class: 'mx-sum', id: 'nextSum' }, h('b', null, meurc(sum(up))), h('small', null, `à venir · ${E.pl(up.length, 'mission')} · ${E.nfmt(sum(up, m => m.days))} jours`)), byMonth(up, c, false)];
 };
 /* la fiche d'une mission : le montant et son état, l'itinéraire, les infos pratiques, le paiement une fois la facture partie, le net à déplier, puis le bouton de l'étape suivante */
 const missionView = id => liveSheet('Mission', (body, foot) => {
-  const c = context(), m = c.s.missions.find(x => x.id === id); if (!m) { closeSheet(); return; }
+  const c = context(), m = c.plan.find(x => x.id === id); if (!m) { closeSheet(); return; }
   const adj = adjusted(m), vc = adjOf(m), need = toClose(m), paidGap = m.paid && 'billedAmt' in m ? { was: E.num(m.billedAmt), delta: E.r2(E.num(m.amount) - E.num(m.billedAmt)) } : null, tag = paidGap || adj;
   const cl = clientOf(c, m.clientId), end = E.missionEnd(m), hrs = E.hoursText(m), per = E.dayMinutes(m) / 60, total = E.missionHours(m), f = fraisOf(m, c.s.moves), r = recuOf(m, c.s.moves), a = E.num(m.amount), net = resteOf(m, c.s.moves, c.rate), st = statusOf(m, c.today);
   $('#sheetTitle').textContent = m.noDay ? 'Revenu' : 'Mission';
   const line = x => kv(x.type === 'frais' ? x.category : x.source, x.type === 'frais' ? neg(x.amount) : '+ ' + E.eurc(x.amount), { onclick: () => moveSheet({ id: x.id, missionId: m.id }) });
   const edit = () => (m.noDay ? revenueSheet({ id: m.id }) : missionSheet({ id: m.id }));
   add(body, h('div', { class: 'mv-head' }, h('div', { class: 'mv-who' }, h('span', { class: 'dot', style: { '--cc': colorOf(cl) } }), h('b', null, cl.name)),
-      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'Fin de mission') : st.k === 'plan' && m.date <= c.today && !m.closed && !m.noDay ? h('span', { class: 'chip', id: 'vStatus' }, 'En cours') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
+      h('div', { class: 'mv-amt' }, h('b', { id: 'vAmount' }, m.free ? '' : E.eurc(a)), need ? h('span', { class: 'chip gold', id: 'vStatus' }, 'Fin de mission') : st.k === 'plan' && m.date <= c.today && !m.closed && !m.noDay ? h('span', { class: 'chip', id: 'vStatus' }, 'En cours') : h('span', { class: 'chip ' + (st.tone || ''), id: 'vStatus' }, st.label))),
     h('div', { class: 'card mv-info', id: 'vInfo' },
       m.noDay ? null : h('div', { class: 'mv-r' }, icon('calendar', 20), h('div', null, h('b', null, end !== m.date ? `Du ${E.dShort(m.date)} au ${E.dShort(end)}` : `${cap1(E.WDL[E.dow(m.date)])} ${E.dLong(m.date)}`),
         h('small', null, hrs ? (per > 0 ? `${hrs} · ${E.durText(per)}${end !== m.date ? ' par jour' : ''}` : hrs) : 'Horaires à préciser'))),
@@ -2254,7 +2268,7 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
         m.place ? navLink(m, c.set) : null),
       m.contact || m.phone ? h('div', { class: 'mv-r' }, icon('user', 20), h('div', null, h('b', null, m.contact || m.phone), m.contact && m.phone ? h('small', null, m.phone) : null), telLink(m)) : null,
       m.desc ? h('div', { class: 'mv-r mv-top' }, icon('info', 20), h('div', null, h('p', { class: 'mv-desc' }, m.desc))) : null),
-    m.noDay ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
+    m.noDay || m.free ? null : m.endNote ? h('div', { class: 'card pad', id: 'vEndNote' }, h('span', { class: 'label' }, 'Compte rendu'), h('p', { class: 'mv-desc' }, ptsOf(m.endNote).map(x => '• ' + x).join('\n')),
       h('div', { class: 'billacts' }, h('button', { class: 'btn sm', type: 'button', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('plus', 16), 'Ajouter un point'), m.closed && reportOf(m, c.cfg) ? h('button', { class: 'btn sm primary', type: 'button', id: 'vReport', onclick: () => reportSheet(m.id) }, icon('send', 16), `Compte rendu à ${reportOf(m, c.cfg).reportName || 'envoyer'}`) : null))
       : m.date <= c.today ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'vNotes', onclick: () => notesSheet(m.id) }, icon('list', 18), h('span', null, h('b', null, 'Notes du compte rendu'), h('small', null, 'Ajoute un point à chaque remarque'))) : null,
     need ? h('button', { type: 'button', class: 'card pad closecall', id: 'vCloseCall', onclick: () => closeMission(m.id) }, icon('clock', 18), h('span', null, h('b', null, 'Mission terminée : valide les vraies heures'), h('small', null, 'Le montant se met à jour, heures sup comprises'))) : null,
@@ -2262,11 +2276,11 @@ const missionView = id => liveSheet('Mission', (body, foot) => {
       adj ? kv('Prix ajusté', `${E.eurc(adj.was)} → ${E.eurc(adj.now)}`, { id: 'vDelta' }) : vc.dh > 0.004 ? kv('Heures sup', 'Non payées') : null, adj && vc.note ? kv('Motif', vc.note, { text: true }) : null,
       !m.invoiced || m.noInv ? h('div', { class: 'sheet-links' }, link('vReclose', 'Corriger les horaires', () => closeMission(m.id))) : null) : null,
     /* pas de date de paiement tant que la facture n'est pas partie */
-    missionSteps(m, c),
-    m.paid || m.invoiced ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
+    m.free ? null : missionSteps(m, c),
+    !m.free && (m.paid || m.invoiced) ? h('div', { class: 'card pad', id: 'vPay' }, m.noInv || !m.invoiced ? null : kv('Facture', E.isDate(m.invoicedOn) ? `Envoyée le ${dateYear(m.invoicedOn, c.today)}` : 'Envoyée'),
       st.k === 'late' ? kv('Paiement attendu', `depuis le ${dateYear(m.due, c.today)}`) : kv(m.paid ? 'Paiement reçu' : 'Paiement prévu', `le ${dateYear(m.payDate, c.today)}`),
       m.paid && 'billedAmt' in m ? [kv('Estimé', h('s', { class: 'bad' }, E.eurc(m.billedAmt)), { id: 'vBilled' }), kv('Réel', h('span', { class: a < m.billedAmt ? 'bad' : 'good' }, `${E.eurc(a)} (${signEur(a - m.billedAmt)})`), { id: 'vReceived' }), m.gapNote ? kv('Écart', m.gapNote, { text: true }) : null] : null) : null,
-    fold('fMission', 'Net', { v: E.eurc(net), pad: true }, kv('Montant', E.eurc(a)), kv(`URSSAF, ${E.nfmt(c.set.urssafRate)} %`, neg(E.r2(a * c.rate))), f.map(line), r.map(line), total > 0 ? kv('Net par heure', E.eurc(net / total), { id: 'mPerHour' }) : null),
+    m.free ? null : fold('fMission', 'Net', { v: E.eurc(net), pad: true }, kv('Montant', E.eurc(a)), kv(`URSSAF, ${E.nfmt(c.set.urssafRate)} %`, neg(E.r2(a * c.rate))), f.map(line), r.map(line), total > 0 ? kv('Net par heure', E.eurc(net / total), { id: 'mPerHour' }) : null),
     m.noDay ? null : h('div', { class: 'sheet-links' }, link('vFrais', 'Ajouter des frais', () => fraisSheet({ missionId: m.id, back: true }))));
   add(foot, h('button', { class: 'btn', type: 'button', id: 'vEdit', onclick: () => missionSheet({ id: m.id }) }, icon('edit', 17), 'Modifier'),
     canFinish(m, c.today) ? h('button', { class: 'btn primary', type: 'button', id: 'vClose', onclick: () => closeMission(m.id) }, icon('check', 17), 'Mission terminée')
@@ -2294,7 +2308,7 @@ const revenueSheet = init => {
     const refresh = () => {
       const cl = client(), rate = E.num(E.settingsOf(cfg).urssafRate) / 100, a = E.num(d.amount), opt = (k, label, dot) => h('button', { type: 'button', class: 'opt' + (k === 'new' ? ' dashed' : ''), 'data-who': k, 'aria-pressed': d.who === k ? 'true' : 'false', onclick: () => { d.who = k; markDirty(); const x = client(); if (!dateT) { d.date = x && x.payDelay === 'thu1' ? E.lastWeekday(ui.ym, 4) : base; fDate.value = d.date; } refresh(); if (k === 'new') fSrc.focus(); } }, dot ? h('span', { class: 'dot', style: { '--cc': dot } }) : null, label);
       zWho.replaceChildren(...cls.map(x => opt('c:' + x.id, x.name, colorOf(x))), ...srcs.map(x => opt('s:' + x, x)), ...(orig ? [] : [opt('new', 'Autre')]));
-      fSrc.hidden = d.who !== 'new'; sInv.hidden = !cl || cl.invoice === 'none';
+      fSrc.hidden = d.who !== 'new'; sInv.hidden = !cl || E.invoiceMode(cl) === 'none';
       if (!invT) { d.inv = E.isDate(d.date) && d.date <= today; sInv.setAttribute('aria-checked', d.inv ? 'true' : 'false'); }
       hint.textContent = !d.who || !E.isDate(d.date) ? '' : `Compté en ${E.monthName(E.monthOf(d.date))}${cl ? (a > 0 ? `, ${E.eurc(Math.round(a * (1 - rate)))} après URSSAF` : '') : ', sans URSSAF'}`;
     };
@@ -2303,9 +2317,9 @@ const revenueSheet = init => {
       const a = E.num(d.amount), cl = client(), src = d.who === 'new' ? d.src.trim().slice(0, 30) : d.who.slice(2);
       const b1 = setErr(eWho, null, cl || (d.who && src) ? '' : 'Indique d’où il vient.'), b2 = setErr(eAmt, fAmt, amountErr(a, 'Indique le montant.')), b3 = setErr(eDate, fDate, dateErr(d.date)); if (b1 || b2 || b3) { if (!b1) (b2 ? fAmt : fDate).focus(); return; }
       if (cl) {
-        const sent = d.inv && cl.invoice !== 'none', m = Object.assign({}, orig || { id: Store.newId(), paid: false, paidOn: '', unpaid: false }, { clientId: cl.id, noDay: true, days: 0, date: d.date, amount: a, payAuto: false, payDate: d.date, invoiced: sent });
-        if (sent) m.invoicedOn = orig && E.isDate(orig.invoicedOn) ? orig.invoicedOn : (d.date < today ? d.date : today); else { delete m.invoicedOn; if (cl.invoice !== 'none') { m.paid = false; m.paidOn = ''; } }
-        if (d.date > today) { m.paid = false; m.paidOn = ''; m.unpaid = false; } else if ((sent || cl.invoice === 'none') && (!orig || orig.paid === true)) { m.paid = true; m.paidOn = d.date; m.unpaid = false; }   // la date saisie est celle du paiement
+        const sent = d.inv && E.invoiceMode(cl) !== 'none', m = Object.assign({}, orig || { id: Store.newId(), paid: false, paidOn: '', unpaid: false }, { clientId: cl.id, noDay: true, days: 0, date: d.date, amount: a, payAuto: false, payDate: d.date, invoiced: sent });
+        if (sent) m.invoicedOn = orig && E.isDate(orig.invoicedOn) ? orig.invoicedOn : (d.date < today ? d.date : today); else { delete m.invoicedOn; if (E.invoiceMode(cl) !== 'none') { m.paid = false; m.paidOn = ''; } }
+        if (d.date > today) { m.paid = false; m.paidOn = ''; m.unpaid = false; } else if ((sent || E.invoiceMode(cl) === 'none') && (!orig || orig.paid === true)) { m.paid = true; m.paidOn = d.date; m.unpaid = false; }   // la date saisie est celle du paiement
         if (d.note.trim()) m.desc = d.note.trim(); else delete m.desc;
         if (!Store.saveMission(m)) return;
       } else {
@@ -2369,7 +2383,7 @@ const calc = v => {
 const fraisSheet = init => {
   init = init || {};
   const c = context(), today = c.today, cfg = () => Store.S.config || {}, day0 = E.okDate(init.date) ? init.date : today, live = m => !m.noDay && m.date <= day0 && E.missionEnd(m) >= day0;
-  let mission = init.missionId ? (c.s.missions.find(m => m.id === init.missionId) || null) : (init.activity != null && !init.auto ? null : (c.s.missions.filter(m => live(m) && (!init.activity || m.clientId === init.activity)).sort(byDate)[0] || null));
+  let mission = init.missionId ? (c.plan.find(m => m.id === init.missionId) || null) : (init.activity != null && !init.auto ? null : (c.plan.filter(m => live(m) && (!init.activity || m.clientId === init.activity)).sort(byDate)[0] || null));
   const d = { date: E.okDate(init.date) ? init.date : (mission ? (live(mission) ? today : mission.date) : (ui.view === 'frais' && ui.ym !== c.cur ? E.monthStart(ui.ym) : today)), activity: init.activity || '', recurring: false };
   let uid = 0; const mk = (cat, o) => Object.assign({ k: ++uid, cat, v: '' }, o);
   let exp = [], rec = [], more = false; const used = {}; Store.S.moves.forEach(m => { if (m.type === 'frais') used[m.category] = (used[m.category] || 0) + 1; });
@@ -2682,7 +2696,7 @@ const gearOf = cfg => (cfg && cfg.gear && Array.isArray(cfg.gear.items) ? cfg.ge
 const saveGear = fn => Store.updateConfig(c => { const g = E.clone(gearOf(c)); fn(g); c.gear = g; });
 /* amorti : chaque achat se rembourse sur N missions faites depuis sa date d'achat */
 const gearStats = (c, g) => {
-  const done = c.s.missions.filter(m => !m.noDay && E.missionEnd(m) <= c.today).map(m => m.date), n = g.n || 30;
+  const done = c.plan.filter(m => !m.noDay && E.missionEnd(m) <= c.today).map(m => m.date), n = g.n || 30;
   let spent = 0, am = 0, per = 0;
   for (const x of g.items) { if (!x.own || !(x.price > 0)) continue; const k = x.on ? done.filter(d => d >= x.on).length : 0, part = Math.min(1, k / n); x._k = k; x._part = part; spent += x.price; am += x.price * part; if (part < 1) per += x.price / n; }
   return { spent, am, per, n, own: g.items.filter(x => x.own).length, total: g.items.length, mustLeft: g.items.filter(x => x.must && !x.own).length };
@@ -2864,7 +2878,7 @@ const stepsOf = m => {
   for (let i = l.length - 2; i >= 0; i--) if (l[i + 1].on && !l[i].on) l[i].on = 'x';
   return l;
 };
-const canFinish = (m, today) => !m.noDay && !m.closed && !m.paid && !(m.invoiced && !m.noInv) && m.date <= today;
+const canFinish = (m, today) => !m.noDay && !m.free && !m.closed && !m.paid && !(m.invoiced && !m.noInv) && m.date <= today;
 const stepBack = id => {
   const raw = Store.S.missions.find(x => x.id === id), c = context(), m = c.s.missions.find(x => x.id === id); if (!raw || !m) return;
   const prev = E.clone(raw), done = stepsOf(m).filter(x => x.on), last = done[done.length - 1]; if (!last) return;
@@ -2901,7 +2915,7 @@ const notesSheet = id => {
   });
 };
 /* le compte rendu : des points, et un destinataire réglé sur le donneur d'ordre */
-const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return cl && cl.reportEmail && ptsOf(m.endNote).length ? cl : null; };
+const reportOf = (m, cfg) => { const cl = ((cfg || Store.S.config || {}).clients || {})[m.clientId]; return cl && cl.simple !== true && cl.reportEmail && ptsOf(m.endNote).length ? cl : null; };
 const bullets = l => l.map(x => `- ${x.charAt(0).toUpperCase()}${x.slice(1)}`).join('\n');
 const reportMail = (m, cl, points) => {
   const tu = cl.reportTu !== false, who = cl.reportName ? ` ${cl.reportName}` : '', place = spotOf(m) || m.place || cl.name, eve = new Date().getHours() >= 18;
@@ -2951,7 +2965,7 @@ const missionSteps = (m, c) => {
       h('small', { class: 'st-on' }, x.on && x.on !== 'x' ? E.dNum(x.on) : ''))),
     any ? h('div', { class: 'st-foot' }, h('button', { type: 'button', class: 'st-back', id: 'vBack', 'aria-label': 'Revenir à l’étape précédente', onclick: () => stepBack(m.id) }, icon('undo', 15), 'Étape précédente')) : null);
 };
-const toClose = m => !!m && !m.noDay && !!m.done && !m.closed && !m.paid && (m.noInv || !m.invoiced) && finished(m);
+const toClose = m => !!m && !m.noDay && !m.free && !!m.done && !m.closed && !m.paid && (m.noInv || !m.invoiced) && finished(m);
 const priceTag = (a, id) => h('span', { class: 'adj', id }, h('s', null, E.eurc(a.was)), h('i', { 'aria-hidden': 'true' }, '→'), h('small', { class: a.delta < 0 ? 'bad' : 'good' }, `(${signEur(a.delta)})`));
 const adjText = a => {
   if (!(a.rh > 0)) return `prévu ${E.eurc(a.was)}, ajusté ${signEur(a.delta)}${a.note ? ` : ${a.note}` : ''}`;
@@ -3108,7 +3122,7 @@ const missionSheet = init => {
   };
   d.contact = (orig || init).contact || ''; d.phone = (orig || init).phone || ''; d.spot = (orig || init).spot || ''; d.geo = geoOk(orig || init) ? E.clone((orig || init).geo) : null; let warnedAddr = false;
   if (!clientList().some(c => c.id === d.clientId)) d.clientId = clientList().length === 1 ? clientList()[0].id : '';
-  const client = () => clientList().find(c => c.id === d.clientId) || null, nameOf = id => ((cfg().clients || {})[id] || {}).name || 'Donneur supprimé', noInv = () => { const cl = client(); return !!cl && cl.invoice === 'none'; };
+  const client = () => clientList().find(c => c.id === d.clientId) || null, nameOf = id => ((cfg().clients || {})[id] || {}).name || 'Donneur supprimé', noInv = () => { const cl = client(); return !!cl && E.invoiceMode(cl) === 'none'; };
   const eff0 = !!orig && orig.paid === true, due0 = orig ? dueOf(cfg(), orig, today) : today; d.paid = eff0; d.paidOn = eff0 && E.isDate(orig.paidOn) ? orig.paidOn : '';
   let touched = !!orig || !!init.amount, timeTouched = !!orig || !!(d.start || d.end), placeTouched = !!orig || !!d.place, adding = !clientList().length;
   let spotTouched = !!orig || !!d.spot, sunFilled = false;
@@ -3125,12 +3139,16 @@ const missionSheet = init => {
     const fDate = h('input', { class: 'input', type: 'date', id: 'mDate', min: '2020-01-01', max: '2100-12-31', value: d.date }), hDate = h('div', { class: 'hint', id: 'mDateHint' }), eDate = h('div', { class: 'err', hidden: true });
     const fStart = h('input', { class: 'input', type: 'time', id: 'mStart', value: d.start }), fEnd = h('input', { class: 'input', type: 'time', id: 'mEnd', value: d.end }), hTime = h('div', { class: 'hint', id: 'mTimeHint' });
     const fAmount = h('input', { class: 'input', id: 'mAmount', inputmode: 'decimal', autocomplete: 'off', maxlength: 12, placeholder: '', value: d.amount }), hAmount = h('div', { class: 'hint', id: 'mAmountHint' }), eAmount = h('div', { class: 'err', hidden: true });
+    const zAmt = h('div', { class: 'field', id: 'mAmountBox' }, h('label', { for: 'mAmount' }, 'Montant (€)'), fAmount, hAmount, eAmount);
     const fPlace = h('input', { class: 'input', id: 'mPlace', autocomplete: 'off', maxlength: 120, placeholder: 'Tape le début : 12 rue…', value: d.place, oninput: e => { d.place = e.target.value; d.geo = null; placeTouched = true; addrHint(); } });
     const hAddr = h('div', { class: 'hint', id: 'mAddrHint' }), eAddr = h('div', { class: 'err', hidden: true });
     const addrHint = () => { const pl = d.place.trim(); hAddr.className = 'hint' + (pl && (!d.geo || !/^\s*\d+/.test(pl)) ? ' gold' : pl ? ' good' : ''); hAddr.textContent = !pl ? 'Tape le numéro et la rue, puis choisis dans la liste' : d.geo && !/^\s*\d+/.test(pl) ? 'Adresse vérifiée, mais sans numéro : ajoute-le pour arriver pile devant' : d.geo ? '✓ Adresse vérifiée, guidage précis' : hasCp(pl) ? 'Choisis l’adresse dans la liste pour un guidage précis' : 'Il manque le code postal : choisis l’adresse dans la liste'; if (d.geo || !pl) setErr(eAddr, null, ''); };
     const zAddr = addrSuggest(fPlace, a => { d.place = a.label; d.geo = { lat: a.lat, lon: a.lon }; fPlace.value = a.label; placeTouched = true; markDirty(); addrHint(); });
     const fSpot = h('input', { class: 'input', id: 'mSpot', autocomplete: 'off', maxlength: 60, placeholder: 'Ex. Monoprix Jean Jaurès', value: d.spot, oninput: e => { d.spot = e.target.value; spotTouched = true; } });
     const fDesc = h('textarea', { class: 'input', id: 'mDesc', maxlength: 400, rows: 2, placeholder: 'Facultatif', value: d.desc, oninput: e => { d.desc = e.target.value; } });
+    /* planning seul (Fil Rouge) : ni montant ni facture ; la description devient la liste de ce qu'il y a à faire, bien en vue */
+    const lblDesc = h('label', { for: 'mDesc' }, 'Description'), zDescField = h('div', { class: 'field', id: 'mDescBox' }, lblDesc, fDesc), zDescTop = h('div', { id: 'mTodoBox', hidden: true }), zDescIn = h('div');
+    const simple = () => { const cl = client(); return !!cl && !adding && cl.simple === true && !(orig && E.num(orig.amount) > 0); };
     const fInvOn = h('input', { class: 'input', type: 'date', id: 'mInvOn', min: '2020-01-01', max: '2100-12-31', value: d.invoicedOn || today }), zInvOn = h('div', { class: 'field', id: 'mInvBox', hidden: true }, h('label', { for: 'mInvOn' }, 'Facture envoyée le'), fInvOn);
     const fPay = h('input', { class: 'input', type: 'date', id: 'mPay', min: '2020-01-01', max: '2100-12-31', value: d.payDate }), hPay = h('div', { class: 'hint', id: 'mPayHint' });
     const bAuto = h('button', { class: 'link', type: 'button', id: 'mPayAuto', hidden: true, onclick: () => { d.payDate = ''; fPay.value = ''; markDirty(); refresh(); } }, 'Remettre la date automatique');
@@ -3138,6 +3156,7 @@ const missionSheet = init => {
     const fPaidOn = h('input', { class: 'input', type: 'date', id: 'mPaidOn', min: '2020-01-01', max: '2100-12-31', value: d.paidOn }), zPaidOn = h('div', { class: 'field', id: 'mPaidBox', hidden: true }, h('label', { for: 'mPaidOn' }, 'Reçu le'), fPaidOn), onPaidOn = () => { d.paidOn = fPaidOn.value; }; fPaidOn.addEventListener('input', onPaidOn); fPaidOn.addEventListener('change', onPaidOn);
     const hRepeat = h('div', { class: 'hint', id: 'mRepeatHint' }), zFb = h('div', { id: 'mFeedback', 'aria-live': 'polite' }), hFrom = h('div', { class: 'hint', id: 'mFrom', hidden: true }), zPlaces = h('div', { class: 'opts places', id: 'mPlaces', role: 'group', 'aria-label': 'Lieux déjà utilisés', hidden: true });
     const sInv = switchBtn('mInvoiced', 'Facture envoyée', d.invoiced, v => { d.invoiced = v; if (v && !E.okDate(d.invoicedOn)) { d.invoicedOn = today; fInvOn.value = today; } refresh(); });
+    const sPaid = orig ? switchBtn('mPaid', 'Paiement reçu', d.paid, v => { d.paid = v; if (v && !E.okDate(d.paidOn)) { d.paidOn = due0 <= today ? due0 : today; fPaidOn.value = d.paidOn; } refresh(); }) : null;
     const hoursNow = () => (E.isDate(d.date) ? E.dayMinutes(d) / 60 * E.missionDays(d).length : 0);
     /* la dernière mission du même donneur d'ordre sert de modèle : ses horaires et son montant, à durée égale ; ses lieux se proposent d'un appui */
     const pastOf = () => Store.S.missions.filter(m => m.clientId === d.clientId && !m.noDay && (!orig || m.id !== orig.id)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -3146,7 +3165,7 @@ const missionSheet = init => {
     const from = { amount: '', time: '' };   // la date de la mission reprise, champ par champ
     const autoTime = () => { const cl = client(); if (orig || timeTouched || !cl) return; let a = time(cl.start), b = time(cl.end); from.time = ''; if (!a && !b) { const ref = modelOf(); if (ref && (time(ref.start) || time(ref.end))) { a = time(ref.start); b = time(ref.end); from.time = ref.date; } } d.start = a; d.end = b; fStart.value = a; fEnd.value = b; };
     /* montant proposé tant qu'il n'a pas été saisi : au tarif horaire si le donneur d'ordre en a un et que les horaires sont connus ; sinon celui de la dernière mission de même durée ; sinon le tarif par jour */
-    const autoAmount = () => { const cl = client(); if (touched || !cl) return; const hr = E.num(cl.hourRate), hh = hoursNow(), ref = modelOf(); let v = hr > 0 && hh > 0 ? hr * hh : 0; from.amount = ''; if (!(v > 0) && ref && E.num(ref.amount) > 0) { v = E.num(ref.amount); from.amount = ref.date; } if (!(v > 0)) v = E.num(cl.dayRate) * d.days; d.amount = v > 0 ? E.nfmt(Math.round(v * 100) / 100) : ''; fAmount.value = d.amount; };
+    const autoAmount = () => { const cl = client(); if (touched || !cl || cl.simple === true) return; const hr = E.num(cl.hourRate), hh = hoursNow(), ref = modelOf(); let v = hr > 0 && hh > 0 ? hr * hh : 0; from.amount = ''; if (!(v > 0) && ref && E.num(ref.amount) > 0) { v = E.num(ref.amount); from.amount = ref.date; } if (!(v > 0)) v = E.num(cl.dayRate) * d.days; d.amount = v > 0 ? E.nfmt(Math.round(v * 100) / 100) : ''; fAmount.value = d.amount; };
     const pickClient = id => {
       d.clientId = id; adding = false; const cl = client();
       if (!orig && cl) {
@@ -3178,6 +3197,8 @@ const missionSheet = init => {
     };
     const refresh = () => {
       autoSunday();
+      const sm = simple(), host = sm ? zDescTop : zDescIn; zAmt.hidden = sm; zDescTop.hidden = !sm; zDescIn.hidden = sm; if (zDescField.parentNode !== host) host.append(zDescField);
+      lblDesc.textContent = sm ? 'À faire' : 'Description'; fDesc.placeholder = sm ? 'Ce qu’il y a à faire, un point par ligne' : 'Facultatif'; fDesc.rows = sm ? 4 : 2; if (sPaid) sPaid.hidden = sm;
       const list = clientList(), cl = client();
       zClients.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'opt', 'data-client': c.id, 'aria-pressed': !adding && c.id === d.clientId ? 'true' : 'false', onclick: () => pickClient(c.id) }, h('span', { class: 'dot', style: { '--cc': colorOf(c) } }), c.name)),
         h('button', { type: 'button', class: 'opt dashed', id: 'mNewClient', 'aria-pressed': adding ? 'true' : 'false', onclick: () => { adding = !adding; refresh(); if (adding) setTimeout(() => { const f = $('#ncName'); if (f) f.focus(); }, 30); } }, icon('plus', 16), 'Nouveau'));
@@ -3196,7 +3217,7 @@ const missionSheet = init => {
       /* la date de paiement suit la règle du donneur d'ordre ; elle ne se montre qu'une fois la facture partie (ou sans facture) */
       const custom = E.okDate(d.payDate), sent = d.invoiced && !free, base = { clientId: d.clientId, date: d.date, days: d.days, invoiced: sent, invoicedOn: sent && E.okDate(d.invoicedOn) ? d.invoicedOn : '', payAuto: true, payDate: '' };
       const wait = !!cl && cl.payDelay === 'inv' && !sent, auto = cl && okD && !wait ? dueOf(cfg(), base, today) : '', pay = custom ? d.payDate : auto;
-      zPay.hidden = !(sent || free) || d.paid; zPaidOn.hidden = !d.paid;
+      zPay.hidden = sm || !(sent || free) || d.paid; zPaidOn.hidden = sm || !d.paid;
       hAmount.textContent = [(sent || free) && pay ? `Paiement le ${dateYear(pay, today)}` : '', amount > 0 && rate > 0 ? `${E.eurc(Math.round(amount * (1 - rate)))} après URSSAF` : ''].filter(Boolean).join(', ');
       hPay.textContent = custom ? '' : (auto ? `Automatique : le ${dateYear(auto, today)}` : (cl ? `Automatique. ${ruleText(cl)}` : 'Automatique, d’après la règle du donneur d’ordre')); bAuto.hidden = !custom;
       drawRep(); const ds = okD ? occDates() : []; hRepeat.textContent = d.rep !== 'non' && ds.length ? `${E.pl(ds.length, 'mission')}${d.rep === 'm1' ? `, chaque ${Math.ceil(+d.date.slice(8) / 7)}${+d.date.slice(8) <= 7 ? 'er' : 'e'} ${E.WDL[E.dow(d.date)]} du mois` : ''}, jusqu’au ${dateYear(ds[ds.length - 1], today)}${amount > 0 ? `, ${E.eurc(amount * ds.length)} en tout` : ''}` : '';
@@ -3215,8 +3236,8 @@ const missionSheet = init => {
     const onInv = () => { d.invoicedOn = fInvOn.value; refresh(); }; fInvOn.addEventListener('input', onInv); fInvOn.addEventListener('change', onInv);
     fAmount.addEventListener('input', e => { d.amount = e.target.value; touched = true; from.amount = ''; refresh(); });
     const save = () => {
-      const amount = E.num(d.amount), cl = client();
-      const b1 = setErr(eClient, null, cl && !adding ? '' : (adding ? 'Crée-le d’abord, ou choisis-en un.' : 'Choisis un donneur d’ordre.')), b2 = setErr(eDate, fDate, dateErr(d.date)), b3 = setErr(eAmount, fAmount, amountErr(amount, 'Indique le montant de la mission.'));
+      const sm = simple(), amount = sm ? 0 : E.num(d.amount), cl = client();
+      const b1 = setErr(eClient, null, cl && !adding ? '' : (adding ? 'Crée-le d’abord, ou choisis-en un.' : 'Choisis un donneur d’ordre.')), b2 = setErr(eDate, fDate, dateErr(d.date)), b3 = sm ? false : setErr(eAmount, fAmount, amountErr(amount, 'Indique le montant de la mission.'));
       if (b1 || b2 || b3) { (b1 ? zClients.querySelector('button') : b2 ? fDate : fAmount).focus(); return; }
       if (d.place.trim() && !d.geo && !hasCp(d.place) && !warnedAddr && navigator.onLine !== false) { warnedAddr = true; setErr(eAddr, fPlace, 'Sans code postal, Waze risque de se tromper. Choisis l’adresse dans la liste, ou touche encore Enregistrer pour la garder telle quelle.'); fPlace.focus(); return; }
       if (d.payDate && !E.okDate(d.payDate)) { toast('La date de paiement n’est pas valide.', { bad: true }); return; }
@@ -3263,17 +3284,18 @@ const missionSheet = init => {
       h('div', { style: { margin: '-10px 0 16px' } }, hDate, eDate),
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'mStart' }, 'Heure de début'), fStart), h('div', { class: 'field' }, h('label', { for: 'mEnd' }, 'Heure de fin'), fEnd)),
       h('div', { style: { margin: '-10px 0 16px' } }, hTime),
-      h('div', { class: 'field' }, h('label', { for: 'mAmount' }, 'Montant (€)'), fAmount, hAmount, eAmount),
+      zAmt,
       h('div', { class: 'field' }, h('label', { for: 'mSpot' }, 'Lieu'), fSpot, zPlaces),
       h('div', { class: 'field addr' }, h('label', { for: 'mPlace' }, 'Adresse'), fPlace, zAddr, hAddr, eAddr),
+      zDescTop,
       zFb,
       /* le reste se déplie ; ouvert d'office quand la mission a déjà une description, un contact ou une facture */
       moreBox('mMore', 'Répéter, description, facture', !!orig && !!(d.desc || d.contact || d.phone || d.invoiced || d.paid), null,
         orig && orig.seriesId ? null : h('div', { class: 'field', id: 'mRepBox' }, h('span', { class: 'label' }, 'Répéter'), zRep, zWds, zUntil, hRepeat),
-        h('div', { class: 'field' }, h('label', { for: 'mDesc' }, 'Description'), fDesc),
+        zDescIn,
         h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'mContact' }, 'Contact sur place'), h('input', { class: 'input', id: 'mContact', autocomplete: 'off', maxlength: 60, placeholder: 'Facultatif', value: d.contact, oninput: e => { d.contact = e.target.value; } })), h('div', { class: 'field' }, h('label', { for: 'mPhone' }, 'Téléphone'), h('input', { class: 'input', id: 'mPhone', type: 'tel', autocomplete: 'off', maxlength: 24, placeholder: 'Facultatif', value: d.phone, oninput: e => { d.phone = e.target.value; } }))),
         sInv, zInvOn,
-        orig ? switchBtn('mPaid', 'Paiement reçu', d.paid, v => { d.paid = v; if (v && !E.okDate(d.paidOn)) { d.paidOn = due0 <= today ? due0 : today; fPaidOn.value = d.paidOn; } refresh(); }) : null,
+        sPaid,
         zPaidOn, zPay));
     if (orig) add(foot, h('button', { class: 'btn danger icononly', type: 'button', id: 'mDelete', 'aria-label': 'Supprimer la mission', onclick: async () => { const l = [orig].concat(d.scope === 'all' ? later : []); if (!(await confirmDel(orig, l.length))) return; for (const m of l) if (!Store.deleteMission(m.id)) return; closeSheet(); toast(l.length > 1 ? `${l.length} missions supprimées` : 'Mission supprimée', { icon: 'trash', ms: 7000, action: { label: 'Annuler', fn: () => Store.saveMissions(l) } }); } }, icon('trash', 20)));
     add(foot, h('button', { class: 'btn primary', type: 'button', id: 'mSave', onclick: save }, orig ? 'Enregistrer' : 'Ajouter'));
@@ -3487,7 +3509,7 @@ const giftSheet = id => {
 const clientSheet = id => {
   const cfg0 = Store.S.config || {}, orig = id ? (cfg0.clients || {})[id] : null; if (id && !orig) return;
   const d = orig ? E.clone(orig) : { name: '', dayRate: '', invoice: 'demand', payDelay: 'inv', payDays: 30, weekdays: [] };
-  d.invoice = E.invoiceMode(d); d.invoiceDay = E.num(d.invoiceDay) || 10; d.payDelay = E.PAY[d.payDelay] ? d.payDelay : 'd30'; d.payDays = d.payDays == null ? 15 : d.payDays; d.payWeekday = Number.isInteger(d.payWeekday) ? d.payWeekday : -1;
+  d.invoice = E.INVOICE[d.invoice] ? d.invoice : 'demand'; d.simple = d.simple === true; d.invoiceDay = E.num(d.invoiceDay) || 10; d.payDelay = E.PAY[d.payDelay] ? d.payDelay : 'd30'; d.payDays = d.payDays == null ? 15 : d.payDays; d.payWeekday = Number.isInteger(d.payWeekday) ? d.payWeekday : -1;
   d.paysExtra = paysExtra(d); d.dayHours = baseH(d);
   d.catsText = (Array.isArray(d.expenseCats) ? d.expenseCats : []).join(', '); d.start = E.isTime(d.start) ? d.start : ''; d.end = E.isTime(d.end) ? d.end : ''; d.place = d.place || '';
   const used = id ? Store.S.missions.some(m => m.clientId === id) : false, val = v => (v == null ? '' : (typeof v === 'number' ? E.nfmt(v) : String(v)));
@@ -3512,15 +3534,16 @@ const clientSheet = id => {
       if (r.payDelay === 'inv') return `Facture envoyée aujourd’hui : paiement le ${day(E.invoicePay(r, today))}`;
       return `Mission d’aujourd’hui : paiement le ${day(E.payDateFor(r.payDelay, { date: today, days: 1 }))}`;
     };
+    const zFull = h('div', { id: 'cFull' });
     const refresh = () => {
+      zFull.hidden = d.simple === true;
       zMode.replaceChildren(...Object.entries(E.INVOICE).map(([k, l]) => h('button', { type: 'button', id: 'cInv-' + k, 'aria-pressed': d.invoice === k ? 'true' : 'false', onclick: () => { d.invoice = k; if (k === 'none' && d.payDelay === 'inv') { d.payDelay = 'j1'; $('#cPay').value = 'j1'; } markDirty(); refresh(); } }, l)));
       zDay.hidden = d.invoice !== 'monthly'; zAfter.hidden = d.payDelay !== 'inv';
       const opt = $('#cPay') && $('#cPay').querySelector('option[value="inv"]'); if (opt) opt.disabled = d.invoice === 'none';
       hRule.replaceChildren(); add(hRule, icon('calendar', 18), h('span', null, example()));
     };
     drawColors();
-    add(body,
-      h('div', { class: 'field' }, h('label', { for: 'cName' }, 'Nom'), fName, eName),
+    add(zFull,
       h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cRate' }, 'Tarif par jour (€)'), inp('cRate', 'dayRate', { inputmode: 'decimal', placeholder: 'Facultatif' })), h('div', { class: 'field' }, h('label', { for: 'cHour' }, 'Tarif à l’heure (€)'), inp('cHour', 'hourRate', { inputmode: 'decimal', placeholder: 'Facultatif' }))),
       h('div', { class: 'field' }, switchBtn('cExtra', 'Heures sup payées', d.paysExtra, v => { d.paysExtra = v; })),
       h('div', { class: 'field' }, switchBtn('cSteps', 'Validation chef de projet puis préfacture', d.steps, v => { d.steps = v; })), zBase,
@@ -3530,7 +3553,11 @@ const clientSheet = id => {
         h('div', { class: 'hint' }, 'À la fin d’une mission avec des notes, le compte rendu est prêt à envoyer.')),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Facture'), zMode), zDay,
       h('div', { class: 'field' }, h('label', { for: 'cPay' }, 'Paiement'), h('select', { class: 'input', id: 'cPay', onchange: e => { d.payDelay = e.target.value; refresh(); } }, Object.entries(E.PAY).map(([k, l]) => h('option', { value: k, selected: k === d.payDelay }, l)))), zAfter,
-      h('div', { style: { margin: '-6px 0 18px' } }, hRule),
+      h('div', { style: { margin: '-6px 0 18px' } }, hRule));
+    add(body,
+      h('div', { class: 'field' }, h('label', { for: 'cName' }, 'Nom'), fName, eName),
+      h('div', { class: 'field' }, switchBtn('cSimple', 'Planning seul', d.simple, v => { d.simple = v; refresh(); }), h('div', { class: 'hint' }, 'Sans tarif ni facture par mission : tu bloques les jours, notes le lieu et ce qu’il y a à faire. Le montant se saisit une fois par mois.')),
+      zFull,
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Couleur'), zColors),
       moreBox('cMore', 'Horaires, lieu, frais', false, null,
         h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'cStart' }, 'Début habituel'), tIn('cStart', 'start')), h('div', { class: 'field' }, h('label', { for: 'cEnd' }, 'Fin habituelle'), tIn('cEnd', 'end'))),
@@ -3555,6 +3582,7 @@ const clientSheet = id => {
         const place = String(d.place || '').trim().slice(0, 80); if (place) next.place = place; else delete next.place;
         for (const [k, max] of [['sundaySpot', 60], ['sundayPlace', 120]]) { const v = String(d[k] || '').trim().slice(0, max); if (v) next[k] = v; else delete next[k]; }
         const cats = [...new Set(String(d.catsText || '').split(',').map(x => x.trim().slice(0, 30)).filter(Boolean))]; if (cats.length) next.expenseCats = cats; else delete next.expenseCats;
+        if (d.simple === true) next.simple = true; else delete next.simple;
         delete next.catsText; delete next.presets; delete next.activity;   // plus de missions types ni de nom d'activité : le donneur d'ordre suffit
         if (Number.isInteger(d.slot) && d.slot >= 0 && d.slot < 8) next.slot = d.slot; else if (!id) next.slot = E.nextSlot(c);
         if (!id) next.order = E.clientList(c).length + 1;
