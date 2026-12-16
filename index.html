@@ -542,6 +542,51 @@ dialog .toasts{position:static;padding:6px 16px}
 .psort{margin:2px 0 8px}
 .billacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .recap{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--card-2);font:13px/1.5 var(--font);color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ==================== Refonte : sobre et fin, comme une appli bancaire ==================== */
+:root{--line:rgba(255,255,255,.065);--nav-h:62px}
+:root[data-theme="light"]{--line:rgba(0,0,0,.07)}
+@media (prefers-color-scheme:light){:root[data-theme="auto"]{--line:rgba(0,0,0,.07)}}
+body{font-size:14px;line-height:1.4}
+.top h1{font:600 17px/1.2 var(--font);letter-spacing:-.01em}
+.plabel{min-height:36px;font:500 13.5px var(--font);color:var(--ink-2)}
+.hero{padding:4px 0 0}
+.hl{font-size:12.5px;min-height:22px}.hl-go{min-height:22px}
+.num{font:600 32px/1.15 var(--font);letter-spacing:-.03em}
+.hs{font-size:12.5px;gap:2px 14px;margin-top:4px}
+.hchip{font:500 12px/1.4 var(--font);padding:3px 9px}
+.card,.panel,.fold,.tile{border:1px solid var(--line)}
+.card,.panel,.fold{border-radius:14px}
+.folds{gap:10px;margin-top:20px}
+.fold-h{min-height:48px;padding:0 10px 0 14px}
+.fold-t{font:500 14px/1.3 var(--font)}.fold-h>b{font:500 14px var(--font)}.fold-h>svg{width:16px;height:16px}
+.fold-n{min-width:20px;height:20px;padding:0 6px;border-radius:10px;font:500 11.5px/20px var(--font)}
+.sec{margin-top:24px}
+.sec-h{min-height:22px;margin:0 4px 8px}
+.sec-h h2{font:600 11.5px/1.3 var(--font);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2)}
+.side{font-size:12.5px}.link{font-size:13px}
+.row{min-height:52px;padding:8px 14px;gap:12px}
+.row+.row,.row+.rrow,.rrow+.rrow,.rrow+.row,.sh+.sh{box-shadow:inset 0 1px 0 var(--line)}
+.row-t b{font:500 14px/1.3 var(--font)}.row-t small,.row-r small{font-size:12px}.row-r b{font:500 14px/1.3 var(--font)}
+.rrow{min-height:50px;padding:4px 14px}.rrow .rt{font-size:14px}
+.ri{width:30px;height:30px;color:var(--ink-2)}.ri svg{width:16px;height:16px}.rv{font-size:13px}
+.kv{font-size:14px}.kv b{font-size:14px}.kv small{font-size:12px}.kv.total b{font:600 20px/1.15 var(--font)}
+.tile b{font:600 17px/1.25 var(--font)}.tile span,.tile small{font-size:12px}
+.btn{min-height:44px;font:600 14px/1.2 var(--font)}
+.btn.sm,.btn.small{min-height:32px;padding:0 12px;border-radius:9px;font-size:12.5px}
+.opt{min-height:36px;padding:5px 12px;font-size:13.5px}
+.seg button{min-height:34px;font-size:13px}
+.tabs{grid-template-columns:repeat(5,minmax(0,1fr));background:color-mix(in srgb,var(--bg) 86%,transparent);-webkit-backdrop-filter:saturate(1.4) blur(18px);backdrop-filter:saturate(1.4) blur(18px);border-top:1px solid var(--line)}
+.tabs a{gap:4px;font:500 10.5px/1 var(--font);color:var(--ink-3)}
+.tabs a svg{width:22px;height:22px;stroke-width:1.6}
+.tabs a[aria-current=page]{color:var(--ink)}.tabs a[aria-current=page] svg{color:var(--gold)}
+.fab{width:50px;height:50px}
+.subnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:2px 0 8px;padding:3px;border-radius:11px;background:var(--card-2)}
+.subnav a{display:flex;align-items:center;justify-content:center;min-height:32px;border-radius:8px;font:500 13px var(--font);color:var(--ink-2);text-decoration:none}
+.subnav a[aria-current=page]{background:var(--card-3);color:var(--ink)}
+.sheet-head h2{font:600 16px/1.25 var(--font)}
+.vh h3{font:600 16px/1.25 var(--font)}.vh-a b{font:600 21px/1.15 var(--font)}
+.label,.field>label{font-size:12.5px}.note{font-size:13px}.hint{font-size:12.5px}
 </style>
 <div class="app" id="app">
   <header class="top">
@@ -559,7 +604,8 @@ dialog .toasts{position:static;padding:6px 16px}
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
     <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
     <a href="#planning" data-tab="planning"><span>Planning</span></a>
-    <a href="#revenus" data-tab="revenus"><span>Argent</span></a>
+    <a href="#revenus" data-tab="argent"><span>Argent</span></a>
+    <a href="#epargne" data-tab="epargne"><span>Épargne</span></a>
     <a href="#plus" data-tab="plus"><span>Plus</span></a>
   </nav>
   <button class="fab" id="addBtn" type="button" aria-label="Ajouter" hidden></button>
@@ -1416,9 +1462,10 @@ const MAX_AMOUNT = 1000000;
 const amountErr = (v, empty) => (!(v > 0) ? empty : (v > MAX_AMOUNT ? 'Montant trop élevé : vérifie ta saisie.' : ''));
 const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
 const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
-const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
-const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Planning', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
+const VIEWS = ['accueil', 'planning', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = [], ARG = ['revenus', 'frais', 'urssaf', 'stats'], TAB_OF = v => (ARG.includes(v) ? 'argent' : v);   // s'ouvrent depuis Plus
+const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'revenus', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
+const TITLES = { accueil: 'Accueil', planning: 'Planning', revenus: 'Argent', frais: 'Argent', plus: 'Plus', stats: 'Argent', urssaf: 'Argent', epargne: 'Épargne' };
+const subNav = () => h('nav', { class: 'subnav', 'aria-label': 'Argent' }, [['revenus', 'Revenus'], ['frais', 'Frais'], ['urssaf', 'URSSAF'], ['stats', 'Stats']].map(([k, l]) => h('a', { href: '#' + k, 'aria-current': ui.view === k ? 'page' : null }, l)));
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -1645,13 +1692,14 @@ const paint = () => {
   }
   if (!ready) { main.replaceChildren(gate(phase)); return; }
   const act = document.activeElement, keep = act && act.id && main.contains(act) ? { id: act.id, value: act.value, a: act.selectionStart, b: act.selectionEnd } : null;
-  const c = context(), todo = todos(c).length, tab = SUB.includes(ui.view) ? 'plus' : ui.view;
+  const c = context(), todo = todos(c).length, tab = TAB_OF(ui.view); if (ARG.includes(ui.view)) ui.arg = ui.view;
   document.querySelectorAll('#tabs a').forEach(a => {
+    if (a.dataset.tab === 'argent') a.setAttribute('href', '#' + (ui.arg || 'revenus'));
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     const old = a.querySelector('.pip'); if (old) old.remove();
     if (a.dataset.tab === 'accueil' && todo) add(a, h('span', { class: 'pip', role: 'img', 'aria-label': `${todo} à faire` }));
   });
-  main.replaceChildren(...[({ accueil: viewAccueil, planning: viewPlanning, revenus: viewRevenus, frais: viewFrais, plus: viewPlus, stats: viewStats, urssaf: viewUrssaf, epargne: viewEpargne }[ui.view])(c)].flat(Infinity).filter(Boolean));
+  main.replaceChildren(...[ARG.includes(ui.view) ? subNav() : null, ({ accueil: viewAccueil, planning: viewPlanning, revenus: viewRevenus, frais: viewFrais, plus: viewPlus, stats: viewStats, urssaf: viewUrssaf, epargne: viewEpargne }[ui.view])(c)].flat(Infinity).filter(Boolean));
   ui.flash = '';
   if (keep) { const el = document.getElementById(keep.id); if (el) { if ('value' in el && keep.value != null && el.tagName !== 'BUTTON') el.value = keep.value; el.focus({ preventScroll: true }); try { if (keep.a != null && el.setSelectionRange) el.setSelectionRange(keep.a, keep.b); } catch (e) { /* champ sans sélection */ } } }
   if (sheetLive && $('#sheet').open) sheetLive();
@@ -1942,7 +1990,6 @@ const viewRevenus = c => {
     sec('Encaissé', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none('Rien d’encaissé sur cette période.')),
     counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
     todo.length ? sec('À facturer', side(meurc(sum(todo)), 'openTotal'), card('openList', todo.map(m => billRow(m, c, true)))) : null,
-    h('div', { class: 'card', style: { marginTop: '24px' } }, rowBtn('goUrssaf', 'bank', 'URSSAF', () => go('urssaf'), null, null), rowBtn('goFrais', 'receipt', 'Frais', () => go('frais'), null, meur(Math.round(M.frais)))),
     profitBlock(c, p)];
 };
 /* ---------- rentabilité par donneur d'ordre : les missions faites sur la période (date de mission), moins l'URSSAF et leurs frais ---------- */
@@ -2807,10 +2854,6 @@ const viewPlus = c => {
   const t = E.wealthTotals(c.s.wealth || {}), y = c.today.slice(0, 4), due = x => x.state === 'due', left = sum(urOf(c).filter(due), r => r.rest) + sum(lateRows(c).filter(due), r => r.rest), saved = prefs.get('backupAt', '');   // l'URSSAF échue (mois passés, rattrapage), pas encore payée
   const nCl = E.clientList(c.cfg).filter(x => !x.archived).length, srcs = Array.isArray(c.cfg.sources) ? c.cfg.sources : [], th = prefs.get('theme', 'dark');
   return [h('div', { class: 'card', id: 'plusMain', style: { marginTop: '10px' } },
-      rowBtn('openFrais', 'receipt', 'Frais', () => go('frais'), null, (v => (v >= 0.5 ? meur(v) : ''))(sum(c.s.moves.filter(x => x.type === 'frais' && E.monthOf(x.date) === c.cur)))),
-      rowBtn('openStats', 'chart', 'Stats', () => go('stats', () => { ui.sy = ''; ui.sm = ''; })),
-      rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
-      rowBtn('saveOpen', 'wallet', 'Épargne', () => go('epargne'), null, eur(t.aside)),
       rowBtn('openGear', 'tool', 'Matériel', gearSheet, null, (gs => `${gs.own} / ${gs.total}`)(gearStats(c, E.clone(gearOf(c.cfg))))),
       rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : ''),
       rowBtn('openHist', 'clock', 'Historique', historySheet, null, Store.journal.list.length ? String(Store.journal.list.length) : '')),
@@ -3586,7 +3629,7 @@ const addNew = () => (ui.view === 'planning' ? missionSheet({}) : ui.view === 'f
 const boot = () => {
   applyTheme(prefs.get('theme', 'dark'));
   $('#addBtn').append(icon('plus', 24)); $('#sheetClose').append(icon('x', 20)); $('#back').append(icon('left', 20));
-  const tabIcons = { accueil: 'dial', planning: 'calendar', revenus: 'euro', plus: 'more' };
+  const tabIcons = { accueil: 'maison', planning: 'calendar', argent: 'euro', epargne: 'wallet', plus: 'more' };
   document.querySelectorAll('#tabs a').forEach(a => a.prepend(icon(tabIcons[a.dataset.tab], 21)));
   $('#addBtn').onclick = addNew;
   $('#sheetClose').onclick = askClose;
