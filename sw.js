@@ -1,6 +1,6 @@
 /* Garde l'appli sur le téléphone pour l'ouvrir sans réseau.
    Réseau d'abord (pour toujours avoir la dernière version), copie locale si le réseau ne répond pas en 3 s. */
-const VERSION = 'cockpit-2026-12-15-6';
+const VERSION = 'cockpit-2026-12-16-1';
 const ASSETS = ['./', './index.html', './sync.js', './lock.js', './supabase.js', './manifest.webmanifest', './icon-192-v2.png', './icon-512-v2.png', './apple-touch-icon-v2.png', './icon-maskable-512-v2.png', './favicon.png', './logo.svg',
   './fonts/inter-latin-400-normal.woff2', './fonts/inter-latin-500-normal.woff2', './fonts/inter-latin-600-normal.woff2'];
 
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   const isPage = req.mode === 'navigate';
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const net = fetch(req).then(res => { if (res && res.ok) cache.put(isPage ? './index.html' : req, res.clone()); return res; });
+    const net = fetch(req, { cache: 'no-cache' }).then(res => { if (res && res.ok) cache.put(isPage ? './index.html' : req, res.clone()); return res; });
     try { return await timeout(net, 3000); }
     catch (err) {
       const hit = await cache.match(isPage ? './index.html' : req, { ignoreSearch: true });

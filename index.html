@@ -1565,17 +1565,19 @@ const legend = (id, a, b) => h('p', { class: 'hs', id }, [a, b].filter(Boolean).
 const refreshApp = async () => {
   const b = $('#syncBtn'); if (b.classList.contains('spin')) return; b.classList.add('spin');
   if (navigator.onLine === false) { b.classList.remove('spin'); toast('Pas de réseau : tes saisies partiront au retour du réseau', { icon: 'info' }); return; }
+  /* chaque étape a son délai : un réseau qui traîne ne bloque plus jamais le bouton */
+  const cap = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
   try {
-    if (window.cockpitSync) await window.cockpitSync.sync();
-    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
-    /* une nouvelle version peut s'installer et prendre la main très vite (skipWaiting) : on guette aussi le changement de contrôleur */
-    let swapped = false; const onSwap = () => { swapped = true; }; if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', onSwap, { once: true });
-    if (reg) { await reg.update(); await new Promise(r => setTimeout(r, 300)); if (reg.installing || reg.waiting || swapped) { toast('Nouvelle version : rechargement…', { icon: 'refresh' }); setTimeout(() => location.reload(), 700); return; } }
+    if (window.cockpitSync && window.cockpitSync.st.session) await cap(window.cockpitSync.sync(), 8000);
     const n = window.cockpitSync ? window.cockpitSync.pending() : 0;
-    if (window.cockpitSync && !window.cockpitSync.st.session) { toast('Reconnecte-toi pour synchroniser', { icon: 'info' }); return; }
-    toast(n ? `${n} saisie${n > 1 ? 's' : ''} encore en attente` : 'À jour', { icon: n ? 'info' : 'check' });
-  } catch (e) { toast('Actualisation impossible pour le moment', { bad: true }); }
-  finally { setTimeout(() => b.classList.remove('spin'), 400); }
+    if ('serviceWorker' in navigator) {
+      const reg = await cap(navigator.serviceWorker.getRegistration(), 3000);
+      if (reg) { await cap(reg.update(), 8000); const nw = reg.installing || reg.waiting; if (nw && nw.state !== 'activated') await cap(new Promise(r => { nw.addEventListener('statechange', () => { if (nw.state === 'activated' || nw.state === 'redundant') r(); }); }), 6000); }
+    }
+    /* on recharge toujours : la page reprend la dernière version de l'appli et les données fraîches. Les saisies en attente restent gardées sur le téléphone. */
+    toast(n ? `Mise à jour… ${n} saisie${n > 1 ? 's' : ''} encore en attente` : 'Mise à jour…', { icon: 'refresh' });
+    setTimeout(() => location.reload(), 600);
+  } catch (e) { b.classList.remove('spin'); toast('Mise à jour impossible pour le moment', { bad: true }); }
 };
 const MASK = '***\u00a0€', hidden$ = () => !!globalThis.__hm, meur = v => (hidden$() ? MASK : eur(v)), meurc = v => (hidden$() ? MASK : E.eurc(v));
 /* CA validé : le travail est fait et confirmé (fin de mission validée, et accord du chef de projet quand le donneur d'ordre l'exige), ou déjà facturé / payé */
