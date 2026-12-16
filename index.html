@@ -542,6 +542,19 @@ dialog .toasts{position:static;padding:6px 16px}
 .psort{margin:2px 0 8px}
 .billacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .recap{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--card-2);font:13px/1.5 var(--font);color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* tailles : un cran plus sobre */
+.top h1{font-size:18px}
+.num{font-size:32px;font-weight:600;letter-spacing:-.03em}
+.hs{font-size:13px;gap:2px 16px}
+.hs-go{display:inline-flex;align-items:center;gap:3px;min-height:30px;color:inherit}.hs-go b{margin-left:3px}.hs-go svg{color:var(--ink-3)}.hs-go:active{opacity:.6}
+.fold-h{min-height:50px}.fold-t,.fold-h>b{font-size:14.5px}
+.sec-h h2{font-size:14.5px}
+.row{min-height:54px}.row-t b,.row-r b{font-size:14.5px}
+.btn{min-height:44px;font-size:14.5px}
+.seg button{min-height:36px;font-size:13.5px}
+.tabs a{font-size:11.5px}
+#billActs{gap:18px;margin-top:6px}
 </style>
 <div class="app" id="app">
   <header class="top">
@@ -1936,13 +1949,11 @@ const viewRevenus = c => {
   const annex = c.s.moves.filter(m => m.type === 'annexe' && m.date >= p.from && m.date <= p.to).sort(byDate), base = sum(counted);
   const todo = c.s.missions.filter(m => !m.sure && (m.done || m.closed)).sort(byDate), simples = E.activeClients(c.cfg).filter(x => x.simple === true);
   return [periodBar('full', c),
-    hero({ id: 'revNum', key: p.key, label: 'Chiffre d’affaires', value: base, sub: legend('billSplit', ['URSSAF', meur(Math.round(M.urssaf))], ['Frais', meur(Math.round(M.frais))]) }),
+    hero({ id: 'revNum', key: p.key, label: 'Chiffre d’affaires', value: base, sub: h('p', { class: 'hs', id: 'billSplit' }, h('button', { type: 'button', class: 'hs-go', id: 'goUrssaf', onclick: () => go('urssaf') }, 'URSSAF ', h('b', null, meur(Math.round(M.urssaf))), icon('right', 12)), h('button', { type: 'button', class: 'hs-go', id: 'goFrais', onclick: () => go('frais') }, 'Frais ', h('b', null, meur(Math.round(M.frais))), icon('right', 12))) }),
     h('div', { class: 'folds' }, netFold(M, p)),
-    simples.length ? h('div', { class: 'acts' }, simples.map(cl => h('button', { class: 'btn block', type: 'button', 'data-monthpay': cl.id, onclick: () => revenueSheet({ clientId: cl.id }) }, icon('plus', 17), `Montant ${cl.name} du mois`))) : null,
     sec('Encaissé', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none('Rien d’encaissé sur cette période.')),
-    counted.length ? h('div', { class: 'sheet-links' }, link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié'))) : null,
+    h('div', { class: 'sheet-links', id: 'billActs' }, simples.map(cl => h('button', { class: 'link', type: 'button', 'data-monthpay': cl.id, onclick: () => revenueSheet({ clientId: cl.id }) }, `+ Montant ${cl.name}`)), counted.length ? link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié')) : null),
     todo.length ? sec('À facturer', side(meurc(sum(todo)), 'openTotal'), card('openList', todo.map(m => billRow(m, c, true)))) : null,
-    h('div', { class: 'card', style: { marginTop: '24px' } }, rowBtn('goUrssaf', 'bank', 'URSSAF', () => go('urssaf'), null, null), rowBtn('goFrais', 'receipt', 'Frais', () => go('frais'), null, meur(Math.round(M.frais)))),
     profitBlock(c, p)];
 };
 /* ---------- rentabilité par donneur d'ordre : les missions faites sur la période (date de mission), moins l'URSSAF et leurs frais ---------- */
@@ -1970,8 +1981,7 @@ const profitBlock = (c, p) => {
   return h('div', { class: 'folds' }, fold('fProfit', 'Rentabilité', { v: meurc(tot) },
     h('div', { class: 'seg psort', role: 'group', 'aria-label': 'Trier par', id: 'pSort' }, Object.entries(PSORT).map(([key, [l]]) => h('button', { type: 'button', id: 'ps-' + key, 'aria-pressed': String(k === key), onclick: () => { ui.rs = key; render(); } }, l))),
     h('div', { id: 'profit' }, rows.map(r => h('button', { type: 'button', class: 'row', 'data-profit': r.cl.id, 'aria-label': `${r.cl.name}, net ${eur(r.net)}. Voir le détail`, onclick: () => profitSheet(r.cl.id, p) },
-      h('span', { class: 'row-t' }, who(r.cl), h('small', null, stat(r))), h('span', { class: 'row-r' }, h('b', { class: r.net < 0 ? 'bad' : null }, E.eurc(r.net)), h('small', null, side(r)))))),
-    h('p', { class: 'hint', style: { margin: '10px 4px 4px' } }, `Par donneur d’ordre, missions faites ${p.label ? `sur ${p.label.toLowerCase()}` : 'sur la période'}, net d’URSSAF (${E.nfmt(c.set.urssafRate)} %) et des frais rattachés à chaque mission.`)));
+      h('span', { class: 'row-t' }, who(r.cl), h('small', null, stat(r))), h('span', { class: 'row-r' }, h('b', { class: r.net < 0 ? 'bad' : null }, E.eurc(r.net)), h('small', null, side(r))))))));
 };
 const profitSheet = (id, p) => {
   const c = context(), r = profit(c, p.from, p.to).find(x => x.cl.id === id); if (!r) return;
@@ -2231,7 +2241,7 @@ const viewPlanning = c => {
   if (ui.pm === 'next') {
     const now = c.plan.filter(m => !m.noDay && !m.closed && m.date <= c.today && E.missionEnd(m) >= c.today), up = now.concat(upcoming(c).filter(m => !now.includes(m))), amt = sum(up.filter(m => !m.free));
     if (!up.length) return [seg, none('Aucune mission à venir. Le + en ajoute une.')];
-    return [seg, h('div', { class: 'mx-sum', id: 'nextSum' }, amt > 0 ? h('b', null, meurc(amt)) : null, h('small', null, `${amt > 0 ? 'à venir · ' : ''}${E.pl(up.length, 'mission')} · ${E.nfmt(sum(up, m => m.days))} jours`)), byMonth(up, c, false)];
+    return [seg, h('div', { class: 'mx-sum', id: 'nextSum' }, amt > 0 ? h('b', null, meurc(amt)) : null, h('small', null, `${amt > 0 ? 'à venir · ' : ''}${E.pl(up.length, 'mission')} · ${E.pl(sum(up, m => m.days), 'jour')}`)), byMonth(up, c, false)];
   }
   const ym = ui.ym, list = c.plan.filter(m => !m.noDay && E.monthOf(m.date) <= ym && E.monthOf(E.missionEnd(m)) >= ym).sort(byDate), days = sum(list, m => m.days);
   return [seg, periodBar('mois'), calendar(c, ym),
