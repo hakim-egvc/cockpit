@@ -318,7 +318,7 @@ button.sh[aria-pressed=true]>i{background:color-mix(in srgb,var(--gold) 34%,tran
 .btn.danger{color:var(--crit)}
 .btn.icononly{flex:none;width:46px;padding:0}
 .btn[disabled]{opacity:.45;cursor:default}
-.tabs{position:fixed;z-index:30;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:calc(var(--nav-h) + var(--sab));padding:0 4px var(--sab);background:var(--bg);border-top:1px solid var(--card)}
+.tabs{position:fixed;z-index:30;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:calc(var(--nav-h) + var(--sab));padding:0 4px var(--sab);background:var(--bg);border-top:1px solid var(--card)}
 .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;color:var(--ink-2);text-decoration:none;font:500 12.5px/1 var(--font)}
 .tabs a[aria-current=page]{color:var(--gold-text)}
 .fab{position:fixed;z-index:25;right:max(16px,calc(50% - 244px));bottom:calc(var(--nav-h) + 16px + var(--sab));display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--gold);color:var(--gold-ink);box-shadow:0 8px 24px rgba(0,0,0,.5);transition:transform .2s cubic-bezier(.3,.7,.3,1),opacity .16s}
@@ -574,7 +574,9 @@ dialog .toasts{position:static;padding:6px 16px}
 .rm-do{margin-top:4px;font-size:13.5px;line-height:1.45;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .rm-do.one{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rm-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.rm-f{display:flex;gap:18px;padding:8px 0 4px;border-top:1px solid var(--card-2);margin-top:4px}
+.rm-f{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 4px;border-top:1px solid var(--card-2);margin-top:6px}
+.rm-ok{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 6px;font-size:13.5px;color:var(--good)}
+.rm-ht .rm-cost{color:var(--ink-2)}
 .rm .note{width:100%;text-align:left}
 .rm-s{grid-template-columns:28px minmax(0,1fr) auto}
 .rm-grip{align-self:center;display:grid;place-items:center;width:40px;height:44px;margin-right:-8px;color:var(--ink-3);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
@@ -608,8 +610,7 @@ dialog .toasts{position:static;padding:6px 16px}
   </main>
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
     <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
-    <a href="#planning" data-tab="planning"><span>Planning</span></a>
-    <a href="#tournee" data-tab="tournee"><span>Tournée</span></a>
+    <a href="#tournee" data-tab="tournee"><span>Tournées</span></a>
     <a href="#revenus" data-tab="revenus"><span>Argent</span></a>
     <a href="#plus" data-tab="plus"><span>Plus</span></a>
   </nav>
@@ -956,11 +957,13 @@ const E = (() => {
         if (Number.isFinite(+x.km) && x.km != null && x.km !== '') { o.km = +x.km; o.min = Math.max(0, num(x.min)); o.how = x.how === 'vol' ? 'vol' : 'route'; }
         if (typeof x.at === 'string') o.at = x.at.slice(0, 30);
         if (x.manual === true) o.manual = true;
+        if (isObj(x.tolls)) { const tl = {}; for (const k of Object.keys(x.tolls).slice(-8)) { const v = x.tolls[k]; if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && k.length <= 1200) tl[k] = v; } if (Object.keys(tl).length) o.tolls = tl; }
         { const mx = x.mx, k = isObj(mx) && Array.isArray(mx.ids) ? mx.ids.length : 0, sq = M => Array.isArray(M) && M.length === k && M.every(r => Array.isArray(r) && r.length === k && r.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0));
           if (k >= 2 && k <= 41 && mx.ids.every(i => typeof i === 'string') && sq(mx.D) && sq(mx.T)) o.mx = { ids: mx.ids.slice(), D: mx.D, T: mx.T, how: mx.how === 'vol' ? 'vol' : 'route' }; }   // trajets entre les points, pour réordonner hors ligne
         return o;
       });
-      if (!t.base && !t.list.length) delete cfg.tours;
+      if (isObj(t.fuel)) { const f = {}; for (const [k, lo, hi] of [['l100', 1, 30], ['price', 0.3, 5], ['toll', 0, 1]]) { const v = num(t.fuel[k]); if (v >= lo && v <= hi) f[k] = v; } if (Object.keys(f).length) t.fuel = f; else delete t.fuel; } else delete t.fuel;
+      if (!t.base && !t.list.length && !t.fuel) delete cfg.tours;
     } else delete cfg.tours;
     return cfg;
   };
@@ -1484,9 +1487,9 @@ const MAX_AMOUNT = 1000000;
 const amountErr = (v, empty) => (!(v > 0) ? empty : (v > MAX_AMOUNT ? 'Montant trop élevé : vérifie ta saisie.' : ''));
 const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
 const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
-const VIEWS = ['accueil', 'planning', 'tournee', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
+const VIEWS = ['accueil', 'planning', 'tournee', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne', 'planning'];   // s'ouvrent depuis Plus
 const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Planning', tournee: 'Tournée', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
+const TITLES = { accueil: 'Accueil', planning: 'Calendrier', tournee: 'Tournées', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -1699,7 +1702,7 @@ const paint = () => {
   { const hid = prefs.get('hideMoney') === '1', eb = $('#eyeBtn'); globalThis.__hm = hid; const onHome = ready; eb.hidden = !onHome; const sbn = $('#syncBtn'); sbn.hidden = !ready; if (!sbn.firstChild) sbn.replaceChildren(icon('refresh', 20)); sbn.onclick = refreshApp;
     eb.replaceChildren(icon(hid ? 'eyeoff' : 'eye', 20)); eb.setAttribute('aria-label', hid ? 'Afficher les montants' : 'Masquer les montants'); eb.setAttribute('aria-pressed', String(hid));
     eb.onclick = () => { prefs.set('hideMoney', hid ? '0' : '1'); globalThis.__hm = !hid; render(); if (typeof sheetLive === 'function' && $('#sheet').open) sheetLive(); }; }
-  const bk = $('#back'); bk.hidden = !(ready && SUB.includes(ui.view)); bk.setAttribute('href', '#' + (SUB.includes(ui.prev) ? 'plus' : ui.prev || 'plus'));
+  const bk = $('#back'); bk.hidden = !(ready && SUB.includes(ui.view)); bk.setAttribute('href', '#' + (ui.view === 'planning' ? 'tournee' : SUB.includes(ui.prev) ? 'plus' : ui.prev || 'plus'));
   const sy = $('#sync'); sy.replaceChildren(); sy.className = 'sync';
   if (ready && m.mode !== 'demo' && m.saving > 0 && !m.offline) { sy.classList.add('busy'); add(sy, icon('sync', 18), h('span', { class: 'sr' }, 'Enregistrement en cours')); }
   const bn = $('#banner'); bn.replaceChildren();
@@ -1713,7 +1716,7 @@ const paint = () => {
   }
   if (!ready) { main.replaceChildren(gate(phase)); return; }
   const act = document.activeElement, keep = act && act.id && main.contains(act) ? { id: act.id, value: act.value, a: act.selectionStart, b: act.selectionEnd } : null;
-  const c = context(), todo = todos(c).length, tab = SUB.includes(ui.view) ? 'plus' : ui.view;
+  const c = context(), todo = todos(c).length, tab = ui.view === 'planning' ? 'tournee' : SUB.includes(ui.view) ? 'plus' : ui.view;
   document.querySelectorAll('#tabs a').forEach(a => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     const old = a.querySelector('.pip'); if (old) old.remove();
@@ -1985,7 +1988,7 @@ const viewAccueil = c => {
     head.length ? sec(head.every(m => isSimpleM(m, c)) ? (now.length ? 'Tournée du jour' : 'Prochaine tournée') : now.length ? (now.length > 1 ? 'Missions du jour' : 'Mission en cours') : 'Prochaine mission', now.length ? side(cap1(E.dShort(c.today)), 'todayDate') : null, head.map((m, i) => homeCard(m, c, i))) : none('Aucune mission prévue. Le + en ajoute une.'),
     h('div', { class: 'folds', id: 'homeFolds' },
       td.length ? fold('fTodo', 'À faire', { n: td.length, hot: true }, todoRows(td)) : null,
-      rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('planning', () => { ui.pm = 'next'; }) }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${sum(rest) > 0 ? meurc(sum(rest)) + ' · ' : ''}voir toutes les missions`)), icon('right', 16)) : null)];
+      rest.length ? h('button', { type: 'button', class: 'card pad closecall plain', id: 'nextAll', style: { marginTop: '12px' }, onclick: () => go('tournee') }, icon('calendar', 18), h('span', null, h('b', null, `${E.pl(rest.length, 'mission')} à venir`), h('small', null, `${sum(rest) > 0 ? meurc(sum(rest)) + ' · ' : ''}voir toutes les missions`)), icon('right', 16)) : null)];
 };
 /* ---------- Revenus : le total de la période, puis ses lignes (un mois) ou ses mois, à déplier ---------- */
 /* ---------- Facturation : l'argent compté (facture envoyée, payé à l'échéance), mission par mission, et ce qui ne l'est pas encore ---------- */
@@ -3763,15 +3766,45 @@ const setOrder = async (id, ids, manual) => {
     t.manual = !!manual;
   });
 };
+const tollKey = t => t.stops.filter(geoOk).map(s => s.id).join(',') + (t.back !== false ? '+' : '');
+const tollFetch = async pts => {
+  if (navigator.onLine === false || pts.length < 2 || pts.length > 60) return null;
+  try {
+    const r = await inTime(fetch(`https://router.project-osrm.org/route/v1/driving/${pts.map(p => `${p.lon},${p.lat}`).join(';')}?overview=false&steps=true`), 12000);
+    if (!r.ok) return null; const j = await r.json(); if (j.code !== 'Ok' || !j.routes || !j.routes[0]) return null;
+    let toll = 0; for (const lg of j.routes[0].legs || []) for (const st of lg.steps || []) if ((st.intersections || []).some(x => Array.isArray(x.classes) && x.classes.includes('toll'))) toll += num0(st.distance);
+    return Math.round(toll / 100) / 10;
+  } catch (e) { return null; }
+};
+const num0 = v => (Number.isFinite(+v) ? +v : 0);
+const tollAsk = new Set();
+const ensureToll = (t, base) => {
+  const key = tollKey(t); if (!base || !key || (t.tolls && key in t.tolls) || tollAsk.has(t.id + key) || navigator.onLine === false) return;
+  tollAsk.add(t.id + key);
+  setTimeout(async () => {
+    const pts = [base.geo].concat(t.stops.filter(geoOk).map(s => s.geo)); if (t.back !== false) pts.push(base.geo);
+    const km = await tollFetch(pts); tollAsk.delete(t.id + key); if (km == null) return;
+    saveTours(T => { const x = T.list.find(y => y.id === t.id); if (!x) return; const o = Object.assign({}, x.tolls); delete o[key]; o[key] = km; const ks = Object.keys(o); for (const k of ks.slice(0, Math.max(0, ks.length - 8))) delete o[k]; x.tolls = o; delete x.toll; });   // un péage par ordre essayé, les 8 derniers
+  }, 80);
+};
+const costOf = (t, cfg) => {
+  const m = legsOf(t), km = m ? m.km : t.km; if (km == null) return null;
+  const f = fuelOf(cfg), fuel = Math.round(km * f.l100 / 100 * f.price * 100) / 100, k = tollKey(t), ok = !!(t.tolls && k in t.tolls);
+  return { fuel, toll: ok ? Math.round(t.tolls[k] * f.toll * 100) / 100 : null, tollKm: ok ? t.tolls[k] : null };
+};
+const fraisDone = (t, mis) => Store.S.moves.some(x => x.type === 'frais' && x.date === t.date && /essence|gasoil|gazole|carbu/i.test(x.category) && (!mis || x.missionId === mis.id));
 const fmtMin = m => (m < 60 ? `${Math.max(1, Math.round(m))} min` : E.durText(m / 60));
 const autoMx = new Set();
-const toursOf = cfg => { const t = cfg && cfg.tours && typeof cfg.tours === 'object' ? cfg.tours : {}; return { base: t.base || null, list: Array.isArray(t.list) ? t.list : [] }; };
+const toursOf = cfg => { const t = cfg && cfg.tours && typeof cfg.tours === 'object' ? cfg.tours : {}; return { base: t.base || null, list: Array.isArray(t.list) ? t.list : [], fuel: t.fuel || null }; };
+/* coût d'une tournée : gasoil (L/100 km × prix du litre) et péage (km sur autoroute payante × tarif au km) */
+const FUEL0 = { l100: 6, price: 1.96, toll: 0.11 };
+const fuelOf = cfg => Object.assign({}, FUEL0, toursOf(cfg).fuel || {});
 const saveTours = fn => Store.updateConfig(cf => {
   const t = E.clone(toursOf(cf)); fn(t);
   const today = E.today(); t.list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const old = t.list.filter(x => x.date < today); if (old.length > 40) { const cut = new Set(old.slice(0, old.length - 40).map(x => x.id)); t.list = t.list.filter(x => !cut.has(x.id)); }   // on garde les 40 dernières passées
   for (const x of t.list) if (x.date < E.addDays(today, -7)) delete x.mx;   // la matrice ne sert plus une fois la tournée passée
-  if (!t.base) delete t.base; cf.tours = t;
+  if (!t.base) delete t.base; if (!t.fuel) delete t.fuel; cf.tours = t;
 });
 const newStop = o => Object.assign({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), spot: '', place: '', todo: '', done: false }, o || {});
 const tourState = t => { const n = t.stops.length, d = t.stops.filter(s => s.done).length; return { n, d, cur: t.stops.find(s => !s.done) || null, over: n > 0 && d === n }; };
@@ -3836,23 +3869,27 @@ const tourCard = (t, c, o) => {
   });
   if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
     st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
+  const cost = costOf(t, c.cfg); if (cost && cost.toll == null) ensureToll(t, base);
+  const done$ = fraisDone(t, mis), bt = (id, ic, label, fn, cls) => h('button', { type: 'button', class: 'btn sm' + (cls ? ' ' + cls : ''), id, onclick: fn }, icon(ic, 15), label);
   const alts = o.full ? routeAlts(t) : [], key = t.stops.map(s => s.id).join(','), best = alts[0], extra = best && mt && mt.ok && mt.km - best.km >= 0.5 ? mt.km - best.km : 0;
   const warn = !base ? h('button', { type: 'button', class: 'note gold', id: 'tNoBase', onclick: baseSheet }, icon('pin', 18), h('span', null, 'Indique ton adresse de départ pour calculer le trajet.'))
     : t.stops.some(s => !s.done && !geoOk(s)) ? note('gold', 'alert', 'Adresse non reconnue : cet arrêt passe en dernier. Modifie-le et choisis l’adresse dans la liste.') : null;
   const ol = h('ol', { class: 'rm-l' }, items.filter(Boolean)); if (drag) sortable(ol, ids => setOrder(t.id, ids, true));
   return h('div', { class: 'rm', 'data-tour': t.id },
-    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t)), extra ? h('small', { class: 'gold', id: 'tExtra' }, `Ton ordre : +${E.nfmt(Math.round(extra))} km, ${mt.min - best.min >= 1 ? '+' + fmtMin(mt.min - best.min) : 'même temps'} par rapport au plus court`) : null), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
+    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t)), cost ? h('small', { class: 'rm-cost' }, `≈ ${E.eurc(cost.fuel)} de gasoil · ${cost.toll == null ? 'péage en calcul' : cost.toll >= 0.5 ? `${E.eurc(cost.toll)} de péage` : 'sans péage'}`) : null, extra ? h('small', { class: 'gold', id: 'tExtra' }, `Ton ordre : +${E.nfmt(Math.round(extra))} km, ${mt.min - best.min >= 1 ? '+' + fmtMin(mt.min - best.min) : 'même temps'} par rapport au plus court`) : null), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
     warn, ol,
     drag ? h('p', { class: 'rm-tip' }, 'Glisse un arrêt par sa poignée pour changer l’ordre : les temps se recalculent.') : null,
     alts.length > 1 ? h('div', { class: 'rm-alts', id: 'tAlts' }, h('span', { class: 'label' }, 'Itinéraires'), alts.map((a, i) => h('button', { type: 'button', class: 'rm-alt', 'data-alt': i, 'aria-pressed': String(a.key === key), onclick: () => { if (a.key !== key) setOrder(t.id, a.stops.map(s => s.id), !a.short); } },
       h('span', { class: 'rm-alt-t' }, h('b', null, a.label), h('small', null, a.stops.filter(s => !s.done).map(stopName).join(' → '))), h('span', { class: 'rm-alt-r' }, h('b', null, `${E.nfmt(Math.round(a.km))} km`), h('small', null, fmtMin(a.min)))))) : null,
-    h('div', { class: 'rm-f' }, link(null, 'Modifier', () => tourEdit(t.id)), link(null, 'Plus court', () => reTour(t.id)), o.home ? link(null, 'Ouvrir la tournée', () => tourSheet(t.id)) : null));
+    h('div', { class: 'rm-f' }, o.sheet ? null : bt(null, 'edit', 'Modifier', () => tourEdit(t.id)), bt(null, 'route', 'Plus court', () => reTour(t.id)),
+      cost ? (done$ ? h('span', { class: 'rm-ok' }, icon('check', 15), 'Frais ajoutés') : bt(null, 'receipt', 'Ajouter aux frais', () => fraisSheet({ missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Essence', v: cost.fuel }].concat(cost.toll >= 0.5 ? [{ cat: 'Péage', v: cost.toll }] : []) }))) : null,
+      o.home ? bt(null, 'right', 'Ouvrir', () => tourSheet(t.id)) : null));
 };
 const tourRow = (t, c) => { const st = tourState(t); return h('button', { type: 'button', class: 'row', 'data-tour-row': t.id, onclick: () => tourSheet(t.id) }, dateBlock(t.date, true),
   h('span', { class: 'row-t' }, h('b', null, t.stops.slice(0, 3).map(stopName).join(', ') + (t.stops.length > 3 ? '…' : '')), h('small', null, tourMeta(t))), h('span', { class: 'row-r' }, h('small', { class: st.over ? 'good' : null }, st.over ? 'Faite' : `${st.d}/${st.n}`))); };
 const tourSheet = id => liveSheet('Tournée', (body, foot) => {
   const c = context(), t = toursOf(c.cfg).list.find(x => x.id === id); if (!t) { closeSheet(); return; }
-  add(body, tourCard(t, c, { full: true }));
+  add(body, tourCard(t, c, { full: true, sheet: true }));
   add(foot, h('button', { class: 'btn danger', type: 'button', id: 'tDel', onclick: async () => {
     if (!(await confirmBox({ title: 'Supprimer cette tournée ?', body: `${whenOf(t.date, c.today)}, ${E.pl(t.stops.length, 'arrêt')}.`, ok: 'Supprimer', danger: true }))) return;
     const prev = E.clone(t); if (!saveTours(T => { T.list = T.list.filter(x => x.id !== id); })) return; closeSheet();
@@ -3860,14 +3897,19 @@ const tourSheet = id => liveSheet('Tournée', (body, foot) => {
   } }, 'Supprimer'), h('button', { class: 'btn primary', type: 'button', id: 'tEdit', onclick: () => tourEdit(id) }, icon('edit', 17), 'Modifier'));
 });
 const baseSheet = () => {
-  const T = toursOf((Store.S.config || {})), d = { label: T.base ? T.base.label : '', geo: T.base ? T.base.geo : null };
-  openSheet('Adresse de départ', (body, foot) => {
-    const f = h('input', { class: 'input', id: 'bAddr', autocomplete: 'off', value: d.label, placeholder: 'Numéro, rue, ville', oninput: e => { d.label = e.target.value; d.geo = null; } }), err = h('div', { class: 'err', hidden: true });
-    add(body, h('div', { class: 'field' }, h('label', { for: 'bAddr' }, 'Chaque tournée part d’ici'), f, addrSuggest(f, a => { d.label = a.label; d.geo = { lat: a.lat, lon: a.lon }; f.value = a.label; markDirty(); }), err));
+  const T = toursOf((Store.S.config || {})), f0 = fuelOf(Store.S.config || {}), d = { label: T.base ? T.base.label : '', geo: T.base ? T.base.geo : null, l100: E.nfmt(f0.l100), price: E.nfmt(f0.price), toll: E.nfmt(f0.toll) };
+  openSheet('Réglages des tournées', (body, foot) => {
+    const f = h('input', { class: 'input', id: 'bAddr', autocomplete: 'off', value: d.label, placeholder: 'Numéro, rue, ville', oninput: e => { d.label = e.target.value; d.geo = null; } }), err = h('div', { class: 'err', hidden: true }), eNum = h('div', { class: 'err', hidden: true });
+    const nf = (id, key, label) => h('div', { class: 'field' }, h('label', { for: id }, label), h('input', { class: 'input', id, inputmode: 'decimal', autocomplete: 'off', maxlength: 8, value: d[key], oninput: e => { d[key] = e.target.value; } }));
+    add(body, h('div', { class: 'field' }, h('label', { for: 'bAddr' }, 'Adresse de départ'), f, addrSuggest(f, a => { d.label = a.label; d.geo = { lat: a.lat, lon: a.lon }; f.value = a.label; markDirty(); }), err),
+      h('div', { class: 'two' }, nf('bL100', 'l100', 'Conso (L/100 km)'), nf('bPrice', 'price', 'Gazole (€/L)')), nf('bToll', 'toll', 'Péage (€ par km d’autoroute payante)'), eNum,
+      h('p', { class: 'hint' }, 'Le gasoil se calcule sur les km de la tournée, le péage sur les km d’autoroute payante du trajet. Estimation, à ajuster dans les frais.'));
     add(foot, h('button', { class: 'btn primary', type: 'button', id: 'bSave', onclick: async e => {
       const label = d.label.trim(); if (setErr(err, f, label ? '' : 'Indique ton adresse.')) return;
+      const l100 = calc(d.l100), price = calc(d.price), toll = calc(d.toll);
+      if (setErr(eNum, null, [l100, price, toll].every(v => Number.isFinite(v) && v >= 0 && v < 100) && l100 > 0 && price > 0 ? '' : 'Vérifie la conso, le prix et le péage.')) return;
       if (!d.geo) { e.currentTarget.disabled = true; const g = await geocode(label); e.currentTarget.disabled = false; if (!g) { setErr(err, f, 'Adresse introuvable : choisis-la dans la liste.'); return; } d.geo = { lat: g.lat, lon: g.lon }; }
-      if (!saveTours(TT => { TT.base = { label: label.slice(0, 120), geo: d.geo }; })) return; sheetDirty = false; closeSheet(); toast('Adresse de départ enregistrée');
+      if (!saveTours(TT => { TT.base = { label: label.slice(0, 120), geo: d.geo }; TT.fuel = { l100: E.r2(l100), price: Math.round(price * 1000) / 1000, toll: Math.round(toll * 1000) / 1000 }; })) return; sheetDirty = false; closeSheet(); toast('Réglages enregistrés');
     } }, icon('check', 17), 'Enregistrer'));
   });
 };
@@ -3880,7 +3922,7 @@ const tourEdit = arg => {
   if (!orig && mis) d.missionId = mis.id;
   if (!orig && mis && mis.place) d.stops.push(newStop({ spot: mis.spot || '', place: mis.place, geo: geoOk(mis) ? mis.geo : undefined }));
   if (!d.stops.length) d.stops.push(newStop());
-  const bd = { label: '', geo: null };
+  const bd = { label: '', geo: null }, simples = E.activeClients(c.cfg).filter(x => x.simple === true), blk = { on: !orig && !mis && simples.length > 0, cl: simples.length ? simples[0].id : '' };
   openSheet(orig ? 'Modifier la tournée' : 'Nouvelle tournée', (body, foot) => {
     const zStops = h('div', { id: 'tStops' });
     const stopBlock = (s, i) => {
@@ -3900,6 +3942,7 @@ const tourEdit = arg => {
     if (!T.base) { const f = h('input', { class: 'input', id: 'tBase', autocomplete: 'off', placeholder: 'Numéro, rue, ville', oninput: e => { bd.label = e.target.value; bd.geo = null; } }); zBase = h('div', { class: 'field' }, h('label', { for: 'tBase' }, 'Ton adresse de départ'), f, addrSuggest(f, a => { bd.label = a.label; bd.geo = { lat: a.lat, lon: a.lon }; f.value = a.label; markDirty(); }), h('div', { class: 'hint' }, 'Demandée une seule fois.')); }
     const eAll = h('div', { class: 'err', hidden: true });
     add(body, zBase, h('div', { class: 'field' }, h('label', { for: 'tDate' }, 'Date'), fDate),
+      !orig && !mis && simples.length ? h('div', { class: 'field' }, switchBtn('tBlock', `Bloquer la journée ${simples[0].name}`, blk.on, v => { blk.on = v; }), h('div', { class: 'hint' }, 'La journée apparaît aussi dans tes missions.')) : null,
       h('div', { class: 'field' }, switchBtn('tBack', 'Retour à la maison', d.back !== false, v => { d.back = v; })),
       h('span', { class: 'label' }, 'Arrêts'), zStops,
       h('button', { class: 'btn block', type: 'button', id: 'tAddStop', style: { marginTop: '8px' }, onclick: () => { d.stops.push(newStop()); markDirty(); draw(); const f = document.getElementById('tsSpot' + (d.stops.length - 1)); if (f) f.focus(); } }, icon('plus', 17), 'Ajouter un arrêt'),
@@ -3912,6 +3955,8 @@ const tourEdit = arg => {
       let base = T.base;
       if (!base && bd.label.trim()) { if (!bd.geo) { const g = await geocode(bd.label.trim()); if (g) bd.geo = { lat: g.lat, lon: g.lon }; } if (bd.geo) base = { label: bd.label.trim().slice(0, 120), geo: bd.geo }; }
       const t0 = Object.assign({}, d, { stops }); const m0 = t0.missionId ? c.plan.find(m => m.id === t0.missionId) : null; if (m0 && !(t0.date >= m0.date && t0.date <= E.missionEnd(m0))) delete t0.missionId;
+      if (blk.on && blk.cl && !t0.missionId) { const ex = c.plan.find(m => m.clientId === blk.cl && !m.noDay && t0.date >= m.date && t0.date <= E.missionEnd(m));
+        if (ex) t0.missionId = ex.id; else { const nm = { id: Store.newId('m'), clientId: blk.cl, date: t0.date, days: 1, amount: 0, label: '', payAuto: true, payDate: '', invoiced: false, paid: false, paidOn: '', unpaid: false }; if (Store.saveMission(nm)) t0.missionId = nm.id; } }
       const out = await planTour(t0, base, !!(orig && orig.manual && sameStops(orig, t0)));
       if (!saveTours(TT => { if (!TT.base && base) TT.base = base; const i = TT.list.findIndex(x => x.id === out.id); if (i >= 0) TT.list[i] = out; else TT.list.push(out); })) { btn.disabled = false; return; }
       sheetDirty = false; tourSheet(out.id);
@@ -3922,15 +3967,31 @@ const tourEdit = arg => {
 /* l'onglet : la prochaine tournée en grand, les missions « planning seul » sans tournée, les suivantes, les passées */
 const viewTournee = c => {
   const T = toursOf(c.cfg), list = T.list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const up = list.filter(t => t.date >= c.today), past = list.filter(t => t.date < c.today).reverse(), next = up.find(t => !tourState(t).over) || up[0] || null, others = up.filter(t => t !== next);
-  const prep = c.plan.filter(m => !m.noDay && !m.closed && isSimpleM(m, c) && E.missionEnd(m) >= c.today && !tourFor(m, c)).sort(byDate).slice(0, 8);
+  const up = list.filter(t => t.date >= c.today), past = list.filter(t => t.date < c.today).reverse(), next = up.find(t => !tourState(t).over) || up[0] || null;
+  const days = new Map(), put = (d, x) => { if (!days.has(d)) days.set(d, []); days.get(d).push(x); };
+  for (const t of up) if (t !== next) put(t.date, { t });
+  for (const m of c.plan) {
+    if (m.noDay || m.closed || E.missionEnd(m) < c.today) continue;
+    if (isSimpleM(m, c)) { if (!tourFor(m, c)) put(m.date < c.today ? c.today : m.date, { m, prep: true }); }
+    else put(m.date < c.today ? c.today : m.date, { m });
+  }
+  const keys = [...days.keys()].sort().slice(0, 60), months = [];
+  for (const d of keys) { const ym = E.monthOf(d); let g = months.find(x => x.ym === ym); if (!g) months.push(g = { ym, rows: [] }); for (const x of days.get(d)) g.rows.push(Object.assign({ d }, x)); }
+  const row = x => {
+    if (x.t) { const t = x.t, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null, co = costOf(t, c.cfg), mt = legsOf(t);
+      return h('button', { type: 'button', class: 'row', 'data-tour-row': t.id, onclick: () => tourSheet(t.id) }, dateBlock(x.d), h('span', { class: 'row-t' }, cl ? who(cl) : h('b', null, 'Tournée'), h('small', null, t.stops.map(stopName).join(' → '))),
+        h('span', { class: 'row-r' }, h('b', null, mt || t.km != null ? `${E.nfmt(Math.round(mt ? mt.km : t.km))} km` : E.pl(t.stops.length, 'arrêt')), h('small', null, [mt || t.min != null ? fmtMin(mt ? mt.min : t.min) : '', co ? E.eurc(co.fuel + (co.toll || 0)) : ''].filter(Boolean).join(' · ')))); }
+    const m = x.m, cl = clientOf(c, m.clientId);
+    if (x.prep) return h('button', { type: 'button', class: 'row', 'data-prep': m.id, onclick: () => tourEdit({ missionId: m.id, date: m.date }) }, dateBlock(x.d), h('span', { class: 'row-t' }, who(cl), h('small', { class: 'gold' }, 'Tournée à organiser')), h('span', { class: 'ri' }, icon('plus', 18)));
+    return h('button', { type: 'button', class: 'row', 'data-mission': m.id, onclick: () => missionView(m.id) }, dateBlock(x.d), h('span', { class: 'row-t' }, who(cl), h('small', null, [spotOf(m), E.hoursText(m)].filter(Boolean).join(' · ') || 'Journée')), m.free ? null : h('span', { class: 'row-r' }, h('b', null, meurc(m.amount))));
+  };
   return [
-    next ? sec(next.date === c.today ? 'Tournée du jour' : 'Prochaine tournée', null, tourCard(next, c, { full: true })) : none('Aucune tournée prévue. Le + en crée une.'),
-    prep.length ? sec('À préparer', null, card('tPrep', prep.map(m => h('button', { type: 'button', class: 'row', 'data-prep': m.id, onclick: () => tourEdit({ missionId: m.id, date: m.date }) }, dateBlock(m.date, true), h('span', { class: 'row-t' }, who(clientOf(c, m.clientId)), h('small', null, 'Préparer la tournée')), icon('plus', 16))))) : null,
-    others.length ? sec('Ensuite', null, card('tNext', others.map(t => tourRow(t, c)))) : null,
-    past.length ? h('div', { class: 'folds' }, fold('fToursPast', 'Passées', { n: past.length }, past.map(t => tourRow(t, c)))) : null,
-    h('div', { class: 'card', style: { marginTop: '18px' } }, rowBtn('tBaseRow', 'maison', 'Départ', baseSheet, null, T.base ? T.base.label.replace(/\s+\d{5}\s.*$/, '') : 'À indiquer'))];
+    next ? sec(next.date === c.today ? 'Tournée du jour' : 'Prochaine tournée', null, tourCard(next, c, { full: true })) : none('Aucune tournée prévue. Le + en organise une.'),
+    months.map(g => sec(cap1(E.monthName(g.ym)) + (g.ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + g.ym.slice(0, 4) : ''), side(E.pl(new Set(g.rows.map(r => r.d)).size, 'jour')), card('ag-' + g.ym, g.rows.map(row)))),
+    past.length ? h('div', { class: 'folds' }, fold('fToursPast', 'Tournées passées', { n: past.length }, past.map(t => tourRow(t, c)))) : null,
+    h('div', { class: 'card', style: { marginTop: '18px' } }, rowBtn('tBaseRow', 'sliders', 'Réglages des tournées', baseSheet, null, `${E.nfmt(fuelOf(c.cfg).l100)} L · ${E.nfmt(fuelOf(c.cfg).price)} €`), rowBtn('tCalRow', 'calendar', 'Calendrier des missions', () => go('planning', () => { ui.pm = 'cal'; })))];
 };
+const addPlanSheet = () => openSheet('Organiser', body => add(body, h('div', { class: 'list' }, rowBtn('addTour', 'route', 'Tournée', () => tourEdit({})), rowBtn('addMission2', 'calendar', 'Mission', () => missionSheet({})))));
 /* sur l'accueil : une mission « planning seul » (Fil Rouge) montre sa tournée au lieu d'une simple date */
 const homeCard = (m, c, i) => {
   if (!isSimpleM(m, c)) return dayCard(m, c, i);
@@ -3940,7 +4001,7 @@ const homeCard = (m, c, i) => {
 };
 const route = () => { const v0 = (location.hash || '').replace('#', ''), v = ALIAS[v0] || v0, nv = VIEWS.includes(v) ? v : 'accueil', changed = nv !== ui.view; if (changed && !SUB.includes(ui.view)) ui.prev = ui.view; ui.view = nv; render(); if (changed) { window.scrollTo(0, 0); $('#addBtn').classList.remove('away'); } };
 /* le + ajoute ce dont parle l'écran : une mission, des frais, l'URSSAF d'un mois, un versement. Sur l'accueil et les revenus, il propose le choix. */
-const addNew = () => (ui.view === 'tournee' ? tourEdit({}) : ui.view === 'planning' ? missionSheet({}) : ui.view === 'frais' ? fraisSheet({}) : ui.view === 'urssaf' ? urssafEntry({}) : ui.view === 'epargne' ? savingSheet({}) : addSheet());
+const addNew = () => (ui.view === 'tournee' ? addPlanSheet() : ui.view === 'planning' ? missionSheet({}) : ui.view === 'frais' ? fraisSheet({}) : ui.view === 'urssaf' ? urssafEntry({}) : ui.view === 'epargne' ? savingSheet({}) : addSheet());
 const boot = () => {
   applyTheme(prefs.get('theme', 'dark'));
   $('#addBtn').append(icon('plus', 24)); $('#sheetClose').append(icon('x', 20)); $('#back').append(icon('left', 20));
