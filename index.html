@@ -576,6 +576,20 @@ dialog .toasts{position:static;padding:6px 16px}
 .rm-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .rm-f{display:flex;gap:18px;padding:8px 0 4px;border-top:1px solid var(--card-2);margin-top:4px}
 .rm .note{width:100%;text-align:left}
+.rm-s{grid-template-columns:28px minmax(0,1fr) auto}
+.rm-grip{align-self:center;display:grid;place-items:center;width:40px;height:44px;margin-right:-8px;color:var(--ink-3);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.rm-s.drag{z-index:5;background:var(--card-2);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.rm-l.dragging .rm-s:not(.drag){transition:transform .16s ease}.rm-l.dragging .rm-leg{opacity:0}
+.rm-leg{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;font-size:12px;color:var(--ink-3)}
+.rm-leg::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--card-3)}
+.rm-leg>span:last-child{display:inline-flex;align-items:center;gap:6px;padding:1px 0}
+.rm-tip{margin:6px 0 0;font-size:12.5px;color:var(--ink-3)}
+.rm-alts{margin-top:12px}.rm-alts .label{margin-bottom:6px}
+.rm-alt{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;margin-top:6px;border-radius:12px;background:var(--card-2);border:1.5px solid transparent;text-align:left}
+.rm-alt[aria-pressed=true]{border-color:var(--gold)}
+.rm-alt-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.rm-alt-t b{font-size:14px}.rm-alt-t small{font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+.rm-alt-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}.rm-alt-r b{font-size:14px;font-variant-numeric:tabular-nums}.rm-alt-r small{font-size:12px;color:var(--ink-2)}
+#sheet .rm{padding:0;background:none}
 .tstop{padding:14px;background:transparent;border:1px solid var(--card-3)}.tstop-h{display:flex;align-items:center;gap:8px;margin-bottom:10px}.tstop-h b{font-size:14.5px}
 .tstop+.tstop{margin-top:10px}
 </style>
@@ -941,6 +955,9 @@ const E = (() => {
         if (typeof x.name === 'string' && x.name.trim()) o.name = x.name.trim().slice(0, 60);
         if (Number.isFinite(+x.km) && x.km != null && x.km !== '') { o.km = +x.km; o.min = Math.max(0, num(x.min)); o.how = x.how === 'vol' ? 'vol' : 'route'; }
         if (typeof x.at === 'string') o.at = x.at.slice(0, 30);
+        if (x.manual === true) o.manual = true;
+        { const mx = x.mx, k = isObj(mx) && Array.isArray(mx.ids) ? mx.ids.length : 0, sq = M => Array.isArray(M) && M.length === k && M.every(r => Array.isArray(r) && r.length === k && r.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0));
+          if (k >= 2 && k <= 41 && mx.ids.every(i => typeof i === 'string') && sq(mx.D) && sq(mx.T)) o.mx = { ids: mx.ids.slice(), D: mx.D, T: mx.T, how: mx.how === 'vol' ? 'vol' : 'route' }; }   // trajets entre les points, pour réordonner hors ligne
         return o;
       });
       if (!t.base && !t.list.length) delete cfg.tours;
@@ -3633,6 +3650,7 @@ const clientSheet = id => {
    Distances par la route (OSRM, gratuit, sans clé) ; sans réseau, estimation à vol d'oiseau × 1,3.
    Les tournées vivent dans cockpit/config (tours.base = l'adresse de départ, tours.list = les tournées).
    ========================================================================== */
+ICONS.grip = '<circle cx="9" cy="6.5" r=".9"/><circle cx="15" cy="6.5" r=".9"/><circle cx="9" cy="12" r=".9"/><circle cx="15" cy="12" r=".9"/><circle cx="9" cy="17.5" r=".9"/><circle cx="15" cy="17.5" r=".9"/>';
 ICONS.route = '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/>';
 const TourEng = (() => {
   const hav = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dl = r(b.lat - a.lat), dn = r(b.lon - a.lon), s = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(s))); };
@@ -3686,33 +3704,78 @@ const geocode = async q => {
     return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, label: String((f.properties && f.properties.label) || '').slice(0, 120) };
   } catch (e) { return null; }
 };
-/* calcule l'ordre : les arrêts faits restent en tête ; le reste repart du dernier arrêt fait (ou de la maison) ; une adresse introuvable passe en dernier */
-const planTour = async (t, base) => {
+/* la matrice des trajets (km et minutes, sans trafic) entre la maison et chaque arrêt : gardée dans la tournée,
+   elle permet de réordonner et de comparer les itinéraires sans réseau */
+const buildMx = async (base, stops) => {
+  const g = stops.filter(geoOk), pts = [base.geo].concat(g.map(s => s.geo)), M = (await roadMatrix(pts)) || birdMatrix(pts);
+  return { ids: ['@base'].concat(g.map(s => s.id)), D: M.D.map(r => r.map(v => Math.round(v * 10) / 10)), T: M.T.map(r => r.map(v => Math.round(v))), how: M.how };
+};
+/* les trajets de la tournée dans son ordre actuel : un par étape (null si une adresse manque), et les totaux */
+const legsOf = t => {
+  const mx = t.mx; if (!mx) return null;
+  const ix = new Map(mx.ids.map((id, i) => [id, i])), seq = ['@base'].concat(t.stops.map(s => s.id)); if (t.back !== false) seq.push('@base');
+  const legs = []; let km = 0, min = 0, ok = true;
+  for (let i = 1; i < seq.length; i++) { const a = ix.get(seq[i - 1]), b = ix.get(seq[i]); if (a == null || b == null) { legs.push(null); ok = false; continue; } legs.push({ km: mx.D[a][b], min: mx.T[a][b] }); km += mx.D[a][b]; min += mx.T[a][b]; }
+  return { legs, km: Math.round(km * 10) / 10, min: Math.round(min), ok };
+};
+/* les itinéraires possibles pour ce qu'il reste à faire : le plus court, le plus rapide, puis les suivants (jusqu'à 3).
+   Les arrêts faits restent en tête, une adresse introuvable reste en dernier. */
+const routeAlts = t => {
+  const mx = t.mx; if (!mx) return [];
+  const ix = new Map(mx.ids.map((id, i) => [id, i])), done = t.stops.filter(s => s.done), rest = t.stops.filter(s => !s.done && ix.has(s.id)), lost = t.stops.filter(s => !s.done && !ix.has(s.id));
+  if (!rest.length) return [];
+  const lastDone = done.slice().reverse().find(s => ix.has(s.id)), sub = [lastDone ? ix.get(lastDone.id) : 0].concat(rest.map(s => ix.get(s.id))), back = t.back !== false;
+  const mk = M => sub.map(a => sub.map((b, k) => (k === 0 ? M[a][0] : M[a][b]))), D2 = mk(mx.D), T2 = mk(mx.T), n = rest.length, cands = new Map();
+  const addC = seq => { const key = seq.join(','); if (!cands.has(key)) cands.set(key, { seq, km: TourEng.cost(D2, [0].concat(seq), back), min: TourEng.cost(T2, [0].concat(seq), back) }); };
+  if (n <= 7) { const perm = (pre, left) => { if (!left.length) { addC(pre); return; } for (const x of left) perm(pre.concat(x), left.filter(y => y !== x)); }; perm([], Array.from({ length: n }, (_, i) => i + 1)); }
+  else { const a = TourEng.solve(D2, back), b = TourEng.solve(T2, back); addC(a); addC(b); addC(a.slice().reverse()); }
+  const all = [...cands.values()].sort((x, y) => x.km - y.km || x.min - y.min), short = all[0], fast = all.reduce((x, y) => (y.min < x.min - 0.5 ? y : x), short);
+  const picks = [short]; if (fast !== short) picks.push(fast);
+  for (const c of all) { if (picks.length >= 3) break; if (!picks.includes(c)) picks.push(c); }
+  const rev = short.seq.slice().reverse().join(',');
+  return picks.map(c => {
+    const label = c === short ? (fast === short ? 'Le plus court et le plus rapide' : 'Le plus court') : c === fast ? 'Le plus rapide' : c.seq.join(',') === rev ? 'Même boucle, sens inverse' : 'Autre ordre';
+    const stops = done.concat(c.seq.map(k => rest[k - 1]), lost), m = legsOf(Object.assign({}, t, { stops }));
+    return { label, stops, key: stops.map(s => s.id).join(','), km: m ? m.km : 0, min: m ? m.min : 0, short: c === short };
+  });
+};
+const sameStops = (a, b) => { const sig = t => t.stops.map(s => `${s.id}:${geoOk(s) ? s.geo.lat + ',' + s.geo.lon : s.place}`).sort().join('|'); return sig(a) === sig(b); };
+/* calcule la tournée : adresses vérifiées, matrice des trajets, puis l'itinéraire le plus court (ou l'ordre gardé si keep) */
+const planTour = async (t, base, keep) => {
   const o = E.clone(t);
   for (const s of o.stops) if (!geoOk(s) && s.place) { const g = await geocode(s.place); if (g) s.geo = { lat: g.lat, lon: g.lon }; }
-  const done = o.stops.filter(s => s.done), doneG = done.filter(geoOk), ok = o.stops.filter(s => !s.done && geoOk(s)), lost = o.stops.filter(s => !s.done && !geoOk(s));
   o.at = new Date().toISOString();
-  if (!base || !geoOk(base) || !(doneG.length + ok.length)) { o.stops = done.concat(ok, lost); delete o.km; delete o.min; delete o.how; return o; }
-  const withG = doneG.concat(ok), pts = [base.geo].concat(withG.map(s => s.geo)), M = (await roadMatrix(pts)) || birdMatrix(pts);
-  const dIdx = doneG.map((_, i) => i + 1), tIdx = ok.map((_, i) => doneG.length + i + 1), st = dIdx.length ? dIdx[dIdx.length - 1] : 0;
-  const sub = [st].concat(tIdx), D2 = sub.map(a => sub.map((b, k) => (k === 0 ? M.D[a][0] : M.D[a][b])));
-  const ord = TourEng.solve(D2, o.back !== false).map(k => sub[k]), full = [0].concat(dIdx, ord);
-  let km = 0, min = 0; for (let i = 1; i < full.length; i++) { km += M.D[full[i - 1]][full[i]]; min += M.T[full[i - 1]][full[i]]; }
-  if (o.back !== false && full.length > 1) { const l = full[full.length - 1]; km += M.D[l][0]; min += M.T[l][0]; }
-  o.stops = done.filter(s => !geoOk(s)).concat(doneG, ord.map(i => withG[i - 1]), lost);
-  o.km = Math.round(km * 10) / 10; o.min = Math.round(min); o.how = M.how;
+  if (!base || !geoOk(base) || !o.stops.some(geoOk)) { delete o.mx; delete o.km; delete o.min; delete o.how; return o; }
+  o.mx = await buildMx(base, o.stops); o.how = o.mx.how;
+  if (!keep) { const best = routeAlts(o)[0]; if (best) o.stops = best.stops; o.manual = false; }
+  const m = legsOf(o); o.km = m.km; o.min = m.min;
   return o;
 };
+/* change l'ordre (glisser ou choix d'un itinéraire) : les temps se recalculent tout de suite avec la matrice gardée */
+const setOrder = async (id, ids, manual) => {
+  const c = context(), T = toursOf(c.cfg), t0 = T.list.find(x => x.id === id); if (!t0) return;
+  let mx = t0.mx;
+  if (!mx && T.base) { const tmp = await planTour(Object.assign({}, t0), T.base, true); mx = tmp.mx; }
+  saveTours(TT => {
+    const t = TT.list.find(x => x.id === id); if (!t) return;
+    const by = new Map(t.stops.map(s => [s.id, s])); t.stops = ids.map(k => by.get(k)).filter(Boolean).concat(t.stops.filter(s => !ids.includes(s.id)));
+    if (mx) t.mx = mx; const m = legsOf(t); if (m) { t.km = m.km; t.min = m.min; t.how = t.mx.how; }
+    t.manual = !!manual;
+  });
+};
+const fmtMin = m => (m < 60 ? `${Math.max(1, Math.round(m))} min` : E.durText(m / 60));
+const autoMx = new Set();
 const toursOf = cfg => { const t = cfg && cfg.tours && typeof cfg.tours === 'object' ? cfg.tours : {}; return { base: t.base || null, list: Array.isArray(t.list) ? t.list : [] }; };
 const saveTours = fn => Store.updateConfig(cf => {
   const t = E.clone(toursOf(cf)); fn(t);
   const today = E.today(); t.list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const old = t.list.filter(x => x.date < today); if (old.length > 40) { const cut = new Set(old.slice(0, old.length - 40).map(x => x.id)); t.list = t.list.filter(x => !cut.has(x.id)); }   // on garde les 40 dernières passées
+  for (const x of t.list) if (x.date < E.addDays(today, -7)) delete x.mx;   // la matrice ne sert plus une fois la tournée passée
   if (!t.base) delete t.base; cf.tours = t;
 });
 const newStop = o => Object.assign({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), spot: '', place: '', todo: '', done: false }, o || {});
 const tourState = t => { const n = t.stops.length, d = t.stops.filter(s => s.done).length; return { n, d, cur: t.stops.find(s => !s.done) || null, over: n > 0 && d === n }; };
-const tourMeta = t => [E.pl(t.stops.length, 'arrêt'), t.km != null ? `${E.nfmt(Math.round(t.km))} km` : '', t.min != null ? `${E.durText(t.min / 60)} de route${t.how === 'vol' ? ', estimé' : ''}` : ''].filter(Boolean).join(' · ');
+const tourMeta = t => { const m = legsOf(t), km = m ? m.km : t.km, min = m ? m.min : t.min; return [E.pl(t.stops.length, 'arrêt'), km != null ? `${E.nfmt(Math.round(km))} km` : '', min != null ? `${fmtMin(min)} de route${t.how === 'vol' ? ', estimé' : ''}` : ''].filter(Boolean).join(' · '); };
 const whenOf = (d, today) => (d === today ? 'Aujourd’hui' : d === E.addDays(today, 1) ? 'Demain' : cap1(E.dShort(d)));
 const stopName = s => s.spot || s.place || 'Arrêt';
 const isSimpleM = (m, c) => ((c.clients || {})[m.clientId] || {}).simple === true;
@@ -3727,34 +3790,63 @@ const finishStop = (t, s) => {
   toast(left ? `Fait : ${stopName(s)} · encore ${E.pl(left, 'arrêt')}` : 'Tous les arrêts sont faits : retour à la maison', { icon: 'check', ms: 6000, action: { label: 'Annuler', fn: () => setStop(t.id, s.id, y => { y.done = false; delete y.doneAt; }) } });
 };
 const reopenStop = async (t, s) => { if (!(await confirmBox({ title: `Rouvrir « ${stopName(s)} » ?`, body: 'L’arrêt redevient à faire.', ok: 'Rouvrir' }))) return; setStop(t.id, s.id, y => { y.done = false; delete y.doneAt; }); };
-const reTour = async id => {
+const reTour = async (id, quiet) => {
   const c = context(), T = toursOf(c.cfg), t = T.list.find(x => x.id === id); if (!t) return;
-  if (!T.base) { baseSheet(); return; }
-  toast('Calcul du trajet…', { icon: 'route', ms: 2500 });
-  const o = await planTour(t, T.base);
-  if (!saveTours(TT => { const i = TT.list.findIndex(x => x.id === id); if (i < 0) return; const cur = TT.list[i], st = new Map(cur.stops.map(s => [s.id, s])); o.stops = o.stops.filter(s => st.has(s.id)).map(s => Object.assign({}, st.get(s.id), { geo: s.geo || st.get(s.id).geo })); TT.list[i] = Object.assign({}, cur, { stops: o.stops, km: o.km, min: o.min, how: o.how, at: o.at }); if (o.km == null) { delete TT.list[i].km; delete TT.list[i].min; delete TT.list[i].how; } })) return;
-  toast(o.km != null ? `Ordre le plus court : ${E.nfmt(Math.round(o.km))} km${o.how === 'vol' ? ' (estimé, sans réseau)' : ''}` : 'Adresses introuvables : vérifie-les.', { icon: o.km != null ? 'check' : 'alert' });
+  if (!T.base) { if (!quiet) baseSheet(); return; }
+  if (!quiet) toast('Calcul des itinéraires…', { icon: 'route', ms: 2500 });
+  const o = await planTour(t, T.base, quiet);
+  if (!saveTours(TT => { const i = TT.list.findIndex(x => x.id === id); if (i < 0) return; const cur = TT.list[i], st = new Map(cur.stops.map(s => [s.id, s]));
+    const stops = o.stops.filter(s => st.has(s.id)).map(s => Object.assign({}, st.get(s.id), { geo: s.geo || st.get(s.id).geo }));
+    TT.list[i] = Object.assign({}, cur, { stops, at: o.at }); for (const k of ['mx', 'km', 'min', 'how']) { if (o[k] != null) TT.list[i][k] = o[k]; else delete TT.list[i][k]; } if (!quiet) TT.list[i].manual = false; })) return;
+  if (!quiet) toast(o.km != null ? `Le plus court : ${E.nfmt(Math.round(o.km))} km, ${fmtMin(o.min)}${o.how === 'vol' ? ' (estimé, sans réseau)' : ''}` : 'Adresses introuvables : vérifie-les.', { icon: o.km != null ? 'check' : 'alert' });
+};
+/* glisser un arrêt par sa poignée : les autres s'écartent, l'ordre s'enregistre au lâcher */
+const sortable = (ol, onDrop) => {
+  ol.addEventListener('pointerdown', e => {
+    const hd = e.target.closest('.rm-grip'); if (!hd) return;
+    const li = hd.closest('li'), items = [...ol.querySelectorAll('li[data-move]')], i0 = items.indexOf(li); if (i0 < 0) return;
+    e.preventDefault(); const rects = items.map(x => x.getBoundingClientRect()), y0 = e.clientY; let to = i0;
+    try { hd.setPointerCapture(e.pointerId); } catch (x) { /* rien */ }
+    ol.classList.add('dragging'); li.classList.add('drag');
+    const move = ev => {
+      const dy = ev.clientY - y0, cy = rects[i0].top + rects[i0].height / 2 + dy; li.style.transform = `translateY(${dy}px)`; to = i0;
+      for (let k = 0; k < i0; k++) if (cy < rects[k].top + rects[k].height / 2) { to = k; break; }
+      for (let k = items.length - 1; k > i0; k--) if (cy > rects[k].top + rects[k].height / 2) { to = k; break; }
+      items.forEach((x, k) => { if (x === li) return; let sh = 0; if (i0 < to && k > i0 && k <= to) sh = rects[k - 1].top - rects[k].top; if (to < i0 && k >= to && k < i0) sh = rects[k + 1].top + rects[k + 1].height - rects[k].top - rects[k].height; x.style.transform = sh ? `translateY(${sh}px)` : ''; });
+    };
+    const end = () => { hd.removeEventListener('pointermove', move); hd.removeEventListener('pointerup', end); hd.removeEventListener('pointercancel', end); items.forEach(x => { x.style.transform = ''; }); li.classList.remove('drag'); ol.classList.remove('dragging'); if (to !== i0) { const ids = items.map(x => x.dataset.stop); ids.splice(to, 0, ids.splice(i0, 1)[0]); onDrop(ids); } };
+    hd.addEventListener('pointermove', move); hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+  });
 };
 /* la feuille de route : départ, arrêts numérotés dans l'ordre, retour. L'arrêt en cours porte « Y aller » et « Terminer ». */
 const tourCard = (t, c, o) => {
-  o = o || {}; const st = tourState(t), base = toursOf(c.cfg).base, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null;
+  o = o || {}; const st = tourState(t), T = toursOf(c.cfg), base = T.base, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null, mt = legsOf(t), drag = !!o.full && st.n - st.d > 1;
+  if (!t.mx && base && navigator.onLine !== false && t.stops.some(s => geoOk(s) || s.place) && !autoMx.has(t.id)) { autoMx.add(t.id); setTimeout(() => reTour(t.id, true), 50); }   // ancienne tournée : on calcule les trajets sans toucher à l'ordre
+  const leg = i => { const l = mt && mt.legs[i]; return l ? h('li', { class: 'rm-leg', 'aria-hidden': 'true' }, h('span'), h('span', null, icon('voiture', 13), `${fmtMin(l.min)} · ${E.nfmt(Math.round(l.km))} km`)) : null; };
   const items = [h('li', { class: 'rm-s rm-home' + (st.d ? ' done' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Départ'), h('small', null, base ? base.label : 'Adresse de départ à indiquer')))];
   t.stops.forEach((s, i) => {
     const cur = st.cur === s, city = cityOf(s.place), sub = s.done ? `Fait${s.doneAt ? ' à ' + s.doneAt.replace(':', ' h ') : ''}` : [s.spot && s.place ? s.place : (s.spot ? '' : city), s.place && !geoOk(s) ? 'adresse à vérifier' : '', !s.place ? 'adresse à ajouter' : ''].filter(Boolean).join(' · ');
-    items.push(h('li', { class: 'rm-s' + (s.done ? ' done' : '') + (cur ? ' cur' : ''), 'data-stop': s.id },
+    items.push(leg(i));
+    items.push(h('li', { class: 'rm-s' + (s.done ? ' done' : '') + (cur ? ' cur' : ''), 'data-stop': s.id, 'data-move': drag && !s.done ? '1' : null },
       s.done ? h('button', { type: 'button', class: 'rm-b', 'aria-label': `${stopName(s)} fait. Rouvrir`, onclick: () => reopenStop(t, s) }, icon('check', 15)) : h('span', { class: 'rm-b' }, String(i + 1)),
       h('span', { class: 'rm-t' }, h('b', null, stopName(s)), sub ? h('small', { class: s.place && !geoOk(s) && !s.done ? 'gold' : null }, sub) : null,
         s.todo && !s.done ? h('p', { class: 'rm-do' + (cur || o.full ? '' : ' one') }, s.todo) : null,
-        cur ? h('span', { class: 'rm-a' }, s.place ? navLink(s, c.set) : null, h('button', { type: 'button', class: 'btn sm primary', 'data-finish-stop': s.id, onclick: () => finishStop(t, s) }, icon('check', 16), 'Terminer')) : null)));
+        cur ? h('span', { class: 'rm-a' }, s.place ? navLink(s, c.set) : null, h('button', { type: 'button', class: 'btn sm primary', 'data-finish-stop': s.id, onclick: () => finishStop(t, s) }, icon('check', 16), 'Terminer')) : null),
+      drag && !s.done ? h('span', { class: 'rm-grip', role: 'button', 'aria-label': `Déplacer ${stopName(s)}`, title: 'Glisser pour changer l’ordre' }, icon('grip', 18)) : null));
   });
-  if (t.back !== false) items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
-    st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null)));
+  if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
+    st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
+  const alts = o.full ? routeAlts(t) : [], key = t.stops.map(s => s.id).join(','), best = alts[0], extra = best && mt && mt.ok && mt.km - best.km >= 0.5 ? mt.km - best.km : 0;
   const warn = !base ? h('button', { type: 'button', class: 'note gold', id: 'tNoBase', onclick: baseSheet }, icon('pin', 18), h('span', null, 'Indique ton adresse de départ pour calculer le trajet.'))
     : t.stops.some(s => !s.done && !geoOk(s)) ? note('gold', 'alert', 'Adresse non reconnue : cet arrêt passe en dernier. Modifie-le et choisis l’adresse dans la liste.') : null;
+  const ol = h('ol', { class: 'rm-l' }, items.filter(Boolean)); if (drag) sortable(ol, ids => setOrder(t.id, ids, true));
   return h('div', { class: 'rm', 'data-tour': t.id },
-    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t))), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
-    warn, h('ol', { class: 'rm-l' }, items),
-    h('div', { class: 'rm-f' }, link(null, 'Modifier', () => tourEdit(t.id)), link(null, 'Recalculer', () => reTour(t.id)), o.home ? link(null, 'Toutes les tournées', () => go('tournee')) : null));
+    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t)), extra ? h('small', { class: 'gold', id: 'tExtra' }, `Ton ordre : +${E.nfmt(Math.round(extra))} km, ${mt.min - best.min >= 1 ? '+' + fmtMin(mt.min - best.min) : 'même temps'} par rapport au plus court`) : null), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
+    warn, ol,
+    drag ? h('p', { class: 'rm-tip' }, 'Glisse un arrêt par sa poignée pour changer l’ordre : les temps se recalculent.') : null,
+    alts.length > 1 ? h('div', { class: 'rm-alts', id: 'tAlts' }, h('span', { class: 'label' }, 'Itinéraires'), alts.map((a, i) => h('button', { type: 'button', class: 'rm-alt', 'data-alt': i, 'aria-pressed': String(a.key === key), onclick: () => { if (a.key !== key) setOrder(t.id, a.stops.map(s => s.id), !a.short); } },
+      h('span', { class: 'rm-alt-t' }, h('b', null, a.label), h('small', null, a.stops.filter(s => !s.done).map(stopName).join(' → '))), h('span', { class: 'rm-alt-r' }, h('b', null, `${E.nfmt(Math.round(a.km))} km`), h('small', null, fmtMin(a.min)))))) : null,
+    h('div', { class: 'rm-f' }, link(null, 'Modifier', () => tourEdit(t.id)), link(null, 'Plus court', () => reTour(t.id)), o.home ? link(null, 'Ouvrir la tournée', () => tourSheet(t.id)) : null));
 };
 const tourRow = (t, c) => { const st = tourState(t); return h('button', { type: 'button', class: 'row', 'data-tour-row': t.id, onclick: () => tourSheet(t.id) }, dateBlock(t.date, true),
   h('span', { class: 'row-t' }, h('b', null, t.stops.slice(0, 3).map(stopName).join(', ') + (t.stops.length > 3 ? '…' : '')), h('small', null, tourMeta(t))), h('span', { class: 'row-r' }, h('small', { class: st.over ? 'good' : null }, st.over ? 'Faite' : `${st.d}/${st.n}`))); };
@@ -3820,10 +3912,10 @@ const tourEdit = arg => {
       let base = T.base;
       if (!base && bd.label.trim()) { if (!bd.geo) { const g = await geocode(bd.label.trim()); if (g) bd.geo = { lat: g.lat, lon: g.lon }; } if (bd.geo) base = { label: bd.label.trim().slice(0, 120), geo: bd.geo }; }
       const t0 = Object.assign({}, d, { stops }); const m0 = t0.missionId ? c.plan.find(m => m.id === t0.missionId) : null; if (m0 && !(t0.date >= m0.date && t0.date <= E.missionEnd(m0))) delete t0.missionId;
-      const out = await planTour(t0, base);
+      const out = await planTour(t0, base, !!(orig && orig.manual && sameStops(orig, t0)));
       if (!saveTours(TT => { if (!TT.base && base) TT.base = base; const i = TT.list.findIndex(x => x.id === out.id); if (i >= 0) TT.list[i] = out; else TT.list.push(out); })) { btn.disabled = false; return; }
       sheetDirty = false; tourSheet(out.id);
-      toast(!base ? 'Tournée enregistrée. Ajoute ton adresse de départ pour l’ordre.' : out.km != null ? `Ordre le plus court : ${E.nfmt(Math.round(out.km))} km${out.how === 'vol' ? ' (estimé, sans réseau)' : ''}` : 'Tournée enregistrée', { icon: base && out.km != null ? 'route' : 'info' });
+      toast(!base ? 'Tournée enregistrée. Ajoute ton adresse de départ pour l’ordre.' : out.km != null ? `${out.manual ? 'Ton ordre' : 'Le plus court'} : ${E.nfmt(Math.round(out.km))} km, ${fmtMin(out.min)}${out.how === 'vol' ? ' (estimé, sans réseau)' : ''}` : 'Tournée enregistrée', { icon: base && out.km != null ? 'route' : 'info' });
     } }, icon('check', 17), 'Enregistrer'));
   });
 };
