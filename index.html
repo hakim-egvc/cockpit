@@ -116,12 +116,12 @@ html.locked .app{visibility:hidden}
 </style>
 <style>
 /* Sobre comme une appli de banque : fond noir, cartes anthracite, un seul or pour ce qui compte. Un chiffre par écran, l'essentiel du moment, le reste dans des blocs qui se déplient. */
-:root{color-scheme:dark;--bg:#0b0b0c;--card:#151517;--card-2:#1f1f22;--card-3:#2b2b2f;--ink:#f3f1ec;--ink-2:#a3a19a;--ink-3:#6a696f;
+:root{color-scheme:dark;--bg:#0b0b0c;--card:#151517;--card-2:#1f1f22;--card-3:#2b2b2f;--ink:#f3f1ec;--ink-2:#aeaca5;--ink-3:#85848b;
 --gold:#e3ba78;--gold-ink:#1a1307;--gold-text:#e8c489;--gold-soft:rgba(227,186,120,.14);--good:#79c79d;--crit:#ef8377;
 --c0:#5a96ee;--c1:#dc6a45;--c2:#22a88f;--c3:#a283e6;--c4:#e672ae;--c5:#7bb84a;--c6:#4db4dc;--c7:#cf9342;--cx:#6a696f;
 --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--nav-h:58px;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
-:root[data-theme="light"]{color-scheme:light;--bg:#f4f3ef;--card:#fff;--card-2:#eeede8;--card-3:#dfded8;--ink:#151515;--ink-2:#5b5a55;--ink-3:#a09f99;--gold:#cdaa58;--gold-ink:#17130a;--gold-text:#765811;--gold-soft:rgba(160,122,40,.16);--good:#1a7f3c;--crit:#b3261e;--c0:#3d7fe0;--c1:#e5673f;--c2:#14a38b;--c3:#8a63d2;--c4:#d6569a;--c5:#5c9a2e;--c6:#2f9fc9;--c7:#b8792a;--cx:#a09f99}
-@media (prefers-color-scheme:light){:root[data-theme="auto"]{color-scheme:light;--bg:#f4f3ef;--card:#fff;--card-2:#eeede8;--card-3:#dfded8;--ink:#151515;--ink-2:#5b5a55;--ink-3:#a09f99;--gold:#cdaa58;--gold-ink:#17130a;--gold-text:#765811;--gold-soft:rgba(160,122,40,.16);--good:#1a7f3c;--crit:#b3261e;--c0:#3d7fe0;--c1:#e5673f;--c2:#14a38b;--c3:#8a63d2;--c4:#d6569a;--c5:#5c9a2e;--c6:#2f9fc9;--c7:#b8792a;--cx:#a09f99}}
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f3ef;--card:#fff;--card-2:#eeede8;--card-3:#dfded8;--ink:#151515;--ink-2:#55544f;--ink-3:#807f79;--gold:#cdaa58;--gold-ink:#17130a;--gold-text:#765811;--gold-soft:rgba(160,122,40,.16);--good:#1a7f3c;--crit:#b3261e;--c0:#3d7fe0;--c1:#e5673f;--c2:#14a38b;--c3:#8a63d2;--c4:#d6569a;--c5:#5c9a2e;--c6:#2f9fc9;--c7:#b8792a;--cx:#a09f99}
+@media (prefers-color-scheme:light){:root[data-theme="auto"]{color-scheme:light;--bg:#f4f3ef;--card:#fff;--card-2:#eeede8;--card-3:#dfded8;--ink:#151515;--ink-2:#55544f;--ink-3:#807f79;--gold:#cdaa58;--gold-ink:#17130a;--gold-text:#765811;--gold-soft:rgba(160,122,40,.16);--good:#1a7f3c;--crit:#b3261e;--c0:#3d7fe0;--c1:#e5673f;--c2:#14a38b;--c3:#8a63d2;--c4:#d6569a;--c5:#5c9a2e;--c6:#2f9fc9;--c7:#b8792a;--cx:#a09f99}}
 html{height:100%;-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--font);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 *,*::before,*::after{box-sizing:border-box}
@@ -582,7 +582,7 @@ dialog .toasts{position:static;padding:6px 16px}
 .rm-grip{align-self:center;display:grid;place-items:center;width:40px;height:44px;margin-right:-8px;color:var(--ink-3);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .rm-s.drag{position:relative;z-index:5;transition:none;background:var(--card-2);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
 .rm-l.dragging .rm-s:not(.drag){transition:transform .16s ease}.rm-l.dragging .rm-leg{opacity:0}
-.rm-leg{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;font-size:12px;color:var(--ink-3)}
+.rm-leg{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;font-size:12.5px;color:var(--ink-3)}
 .rm-leg::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--card-3)}
 .rm-leg>span:last-child{display:inline-flex;align-items:center;gap:6px;padding:1px 0}
 .rm-tip{margin:6px 0 0;font-size:12.5px;color:var(--ink-3)}
@@ -628,7 +628,7 @@ dialog .toasts{position:static;padding:6px 16px}
     <a href="#planning" data-tab="planning"><span>Planning</span></a>
     <a href="#revenus" data-tab="revenus"><span>Argent</span></a>
     <a href="#epargne" data-tab="epargne"><span>Patrimoine</span></a>
-    <a href="#plus" data-tab="plus"><span>Plus</span></a>
+    <a href="#plus" data-tab="plus"><span>Réglages</span></a>
   </nav>
   <button class="fab" id="addBtn" type="button" aria-label="Ajouter" hidden></button>
 </div>
@@ -1506,7 +1506,7 @@ const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
 const ui = { pm: 'next', view: 'tournee', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'tournee', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
 const VIEWS = ['tournee', 'planning', 'revenus', 'epargne', 'plus', 'frais', 'urssaf'], SUB = ['frais', 'urssaf'];   // version simple : tournées, planning, argent du mois, patrimoine. Frais et URSSAF s'ouvrent depuis Plus
 const ALIAS = { accueil: 'tournee', stats: 'revenus', patrimoine: 'epargne', missions: 'planning', cockpit: 'tournee', mois: 'revenus', rapports: 'revenus', tresorerie: 'revenus', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Planning', tournee: 'Tournées', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Patrimoine' };
+const TITLES = { accueil: 'Accueil', planning: 'Planning', tournee: 'Tournées', revenus: 'Argent', frais: 'Frais', plus: 'Réglages', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Patrimoine' };
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -2621,7 +2621,7 @@ const accountRow = b => {
 const viewEpargne = c => {   // version simple : ce que tu as mis de côté (épargne, investissements) moins tes crédits. Pas de compte courant : il bouge tous les jours. Les anciennes données restent enregistrées.
   const w = c.s.wealth || {}, t = E.wealthTotals(w), all = E.bucketList(w).filter(b => b.kind !== 'compte'), debts = all.filter(b => b.kind === 'dette'), save = all.filter(b => b.kind !== 'dette');
   const kept = save.reduce((a, b) => a + Math.max(0, E.num(b.balance)), 0), owe = debts.reduce((a, b) => a + E.num(b.balance), 0), more = (id, label, fn) => h('div', { class: 'fold-foot' }, link(id, label, fn));
-  return [hero({ id: 'saved', label: 'Patrimoine', value: kept - owe, sub: owe >= 0.5 ? legend('patSplit', ['Mis de côté', meur(kept)], ['Crédits', meur(owe)]) : null },
+  return [hero({ id: 'saved', label: 'Total', value: kept - owe, sub: owe >= 0.5 ? legend('patSplit', ['Mis de côté', meur(kept)], ['Crédits', meur(owe)]) : null },
       save.length ? h('div', { class: 'acts' }, h('button', { class: 'btn sm primary', type: 'button', id: 'saveIn', onclick: () => savingSheet({}) }, icon('plus', 16), 'Verser'), h('button', { class: 'btn sm', type: 'button', id: 'saveOut', onclick: () => savingSheet({ out: true }) }, icon('minus', 16), 'Retirer')) : null),
     h('div', { class: 'folds' },
       fold('fSave', 'Épargne et investissements', { n: save.length, v: eur(kept), open: true }, h('div', { id: 'buckets' }, save.map(accountRow)), more('addBucket', 'Ajouter un compte', () => bucketSheet(null, 'securite'))),
@@ -2878,17 +2878,20 @@ const privacySheet = () => openSheet('Confidentialité', async (body, foot) => {
 const viewPlus = c => {
   const t = E.wealthTotals(c.s.wealth || {}), y = c.today.slice(0, 4), due = x => x.state === 'due', left = sum(urOf(c).filter(due), r => r.rest) + sum(lateRows(c).filter(due), r => r.rest), saved = prefs.get('backupAt', '');   // l'URSSAF échue (mois passés, rattrapage), pas encore payée
   const nCl = E.clientList(c.cfg).filter(x => !x.archived).length, srcs = Array.isArray(c.cfg.sources) ? c.cfg.sources : [], th = prefs.get('theme', 'dark');
-  return [h('div', { class: 'card', id: 'plusMain', style: { marginTop: '10px' } },
+  const f0 = fuelOf(c.cfg);
+  return [sec('Suivi', null, card('plusMain',
       rowBtn('openFrais', 'receipt', 'Frais', () => go('frais'), null, (v => (v >= 0.5 ? meur(v) : ''))(sum(c.s.moves.filter(x => x.type === 'frais' && E.monthOf(x.date) === c.cur)))),
-      rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
-      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : '')),
-    sec('Réglages', null, card('setList',
+      rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''))),
+    sec('Travail', null, card('setList',
       rowBtn('setClients', 'user', 'Donneurs d’ordre', clientsSheet, null, String(nCl)),
+      rowBtn('setTours', 'route', 'Tournées', baseSheet, null, `${E.nfmt(f0.l100)} L · ${E.nfmt(f0.price)} €`),
+      rowBtn('setNav', 'send', 'Itinéraire', navSheet, null, NAV[navKey(c.set)].name),
       rowBtn('setCats', 'receipt', 'Catégories de frais', catsSheet, null, String(allCats(c.cfg, '').length)),
       rowBtn('setSrcs', 'euro', 'Revenus sans URSSAF', sourcesSheet, null, srcs.length ? String(srcs.length) : ''),
-      rowBtn('setRate', 'sliders', 'Taux et TVA', rateSheet, null, `${E.nfmt(c.set.urssafRate)} %`),
-      rowBtn('setNav', 'send', 'Itinéraire', navSheet, null, NAV[navKey(c.set)].name),
+      rowBtn('setRate', 'sliders', 'Taux et TVA', rateSheet, null, `${E.nfmt(c.set.urssafRate)} %`))),
+    sec('Appli', null, card('appList',
       rowBtn('setLook', 'moon', 'Apparence', lookSheet, null, { light: 'Clair', auto: 'Auto' }[th] || 'Sombre'),
+      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : ''),
       rowBtn('setExport', 'copy', 'Mes données', dataSheet, null, E.isDate(saved) ? `Sauvegardé le ${dateYear(saved, c.today)}` : '')))];
 };
 
@@ -4035,7 +4038,7 @@ const viewTournee = c => {
     next ? sec(next.date === c.today ? 'Tournée du jour' : 'Prochaine tournée', null, tourCard(next, c, { full: true })) : none('Aucune tournée prévue. Le + en organise une.'),
     months.map(g => sec(cap1(E.monthName(g.ym)) + (g.ym.slice(0, 4) !== c.today.slice(0, 4) ? ' ' + g.ym.slice(0, 4) : ''), side(E.pl(g.rows.length, 'tournée')), card('ag-' + g.ym, g.rows.map(row)))),
     past.length ? h('div', { class: 'folds' }, fold('fToursPast', 'Tournées passées', { n: past.length }, past.map(t => tourRow(t, c)))) : null,
-    h('div', { class: 'card', style: { marginTop: '18px' } }, rowBtn('tBaseRow', 'sliders', 'Réglages des tournées', baseSheet, null, `${E.nfmt(fuelOf(c.cfg).l100)} L · ${E.nfmt(fuelOf(c.cfg).price)} €`))];
+    T.base ? null : h('div', { class: 'card', style: { marginTop: '18px' } }, rowBtn('tBaseRow', 'pin', 'Indiquer l’adresse de départ', baseSheet, null, ''))];
 };
 const addPlanSheet = () => openSheet('Organiser', body => add(body, h('div', { class: 'list' }, rowBtn('addTour', 'route', 'Tournée', () => tourEdit({})), rowBtn('addMission2', 'calendar', 'Mission', () => missionSheet({})))));
 /* sur l'accueil : une mission « planning seul » (Fil Rouge) montre sa tournée au lieu d'une simple date */
@@ -4077,7 +4080,7 @@ const addNew = () => (ui.view === 'tournee' ? addPlanSheet() : ui.view === 'plan
 const boot = () => {
   applyTheme(prefs.get('theme', 'dark'));
   $('#addBtn').append(icon('plus', 24)); $('#sheetClose').append(icon('x', 20)); $('#back').append(icon('left', 20));
-  const tabIcons = { tournee: 'route', planning: 'calendar', revenus: 'euro', epargne: 'wallet', plus: 'more' };
+  const tabIcons = { tournee: 'route', planning: 'calendar', revenus: 'euro', epargne: 'wallet', plus: 'sliders' };
   document.querySelectorAll('#tabs a').forEach(a => a.prepend(icon(tabIcons[a.dataset.tab], 21)));
   $('#addBtn').onclick = addNew;
   $('#sheetClose').onclick = askClose;
