@@ -2447,7 +2447,7 @@ const fraisSheet = init => {
   const d = { date: E.okDate(init.date) ? init.date : (mission ? (live(mission) ? today : mission.date) : (ui.view === 'frais' && ui.ym !== c.cur ? E.monthStart(ui.ym) : today)), activity: init.activity || '', recurring: false };
   let uid = 0; const mk = (cat, o) => Object.assign({ k: ++uid, cat, v: '' }, o);
   let exp = [], rec = [], more = false; const used = {}; Store.S.moves.forEach(m => { if (m.type === 'frais') used[m.category] = (used[m.category] || 0) + 1; });
-  if (Array.isArray(init.items)) { const known = allCats(cfg(), ''); for (const it of init.items) { const k = known.find(x => sameCat(x, it.cat)); exp.push(mk(k || it.cat, { v: E.num(it.v) > 0 ? E.nfmt(it.v) : '', custom: !k })); } }
+  if (Array.isArray(init.items)) { const known = allCats(cfg(), ''); for (const it of init.items) { const k = known.find(x => sameCat(x, it.cat)); const v0 = E.num(it.v) > 0 ? E.nfmt(it.v) : ''; exp.push(mk(k || it.cat, { v: v0, v0, pre: true, custom: !k })); } }
   openSheet('Frais', (body, foot) => {
     const zCtx = h('div', { class: 'field', id: 'fCtx' }), zAct = h('div', { class: 'field', id: 'fActBox' }), zRows = h('div', { class: 'frows', id: 'fRows' }), zRec = h('div', { class: 'frows', id: 'fRecu' }), sumB = h('b', { id: 'fTotal' }), sumS = h('small', { id: 'fReste' });
     const zOpt = h('div', { id: 'fOpt' }, switchBtn('fRec', 'Frais fixes, chaque mois', false, v => { d.recurring = v; }));
@@ -2489,7 +2489,9 @@ const fraisSheet = init => {
       if (dateErr(d.date)) { toast(dateErr(d.date), { bad: true }); fDate.focus(); return; }
       const act = mission ? mission.clientId : d.activity, mid = mission ? mission.id : '', fresh = [], ids = [], nid = p => { const i = Store.newId(p); ids.push(i); return i; };
       for (const l of exp) { const v = calc(l.v); if (!(v > 0)) continue; const name = String(l.cat).trim().slice(0, 30); if (l.custom) fresh.push(name);
-        if (!Store.saveMove({ id: nid('f'), type: 'frais', activity: act, category: name, amount: v, date: d.date, recurring: !mid && d.recurring, until: '', note: '', missionId: mid })) return; }
+        const mv = { id: nid('f'), type: 'frais', activity: act, category: name, amount: v, date: d.date, recurring: !mid && d.recurring, until: '', note: '', missionId: mid };
+        if (init.tourId && l.pre) { mv.tour = init.tourId; if (l.v !== l.v0) mv.fixed = true; }   // lié à la tournée : recalculé tant que le montant n'est pas tapé à la main
+        if (!Store.saveMove(mv)) return; }
       for (const l of rec) { const v = calc(l.v); if (v > 0 && !Store.saveMove({ id: nid('a'), type: 'annexe', source: l.cat, activity: act, amount: v, date: d.date, note: '', missionId: mid })) return; }
       if (fresh.length) Store.updateConfig(cf => { for (const k of fresh) { if (allCats(cf, '').some(x => x.toLowerCase() === k.toLowerCase())) continue; if (act && cf.clients && cf.clients[act]) cf.clients[act].expenseCats = E.catsOf(cf, act).concat(k); else cf.sharedCats = E.catsOf(cf, '').concat(k); } });
       if (['planning', 'frais'].includes(ui.view)) ui.ym = E.monthOf(d.date);
@@ -3407,6 +3409,7 @@ const moveSheet = init => {
       const m = frais ? { id: orig ? orig.id : Store.newId('f'), type: 'frais', activity: act, category: lab, amount, date: d.date, recurring: d.recurring, until: d.recurring ? d.until : '', note: (orig && orig.note) || '', missionId: d.missionId }
         : { id: orig ? orig.id : Store.newId('a'), type: 'annexe', source: lab, activity: act, amount, date: d.date, note: (orig && orig.note) || '', missionId: d.missionId };
       if (orig && orig.createdAt) m.createdAt = orig.createdAt;
+      if (frais && orig && orig.tour) { m.tour = orig.tour; if (orig.fixed || Math.abs(amount - E.num(orig.amount)) >= 0.005) m.fixed = true; }   // frais de tournée : un montant changé à la main n'est plus recalculé
       if (!Store.saveMove(m)) return;
       closeSheet(); toast(orig ? 'Modifié' : `${frais ? 'Frais ajoutés' : 'Revenu ajouté'}, ${E.eurc(amount)}`, init.missionId || orig ? {} : { ms: 5000, action: { label: 'Encore un', fn: () => (frais ? moveSheet({ kind: 'frais' }) : revenueSheet({})) } }); render(); back();
     };
@@ -3817,7 +3820,15 @@ const costOf = (t, cfg) => {
   return { fuel, toll: wait || fail ? null : Math.round(tk * f.toll * 100) / 100, tollKm: tk, wait, fail };
 };
 const FUEL_RX = /essence|gasoil|gazole|carbu/i, TOLL_RX = /p[ée]age|autoroute/i;
-const tourFrais = (t, mis) => Store.S.moves.filter(x => x.type === 'frais' && x.date === t.date && (FUEL_RX.test(x.category) || TOLL_RX.test(x.category)) && (!mis || x.missionId === mis.id));   // les frais de route de cette tournée : gasoil et péage, même jour, même mission
+const tourFrais = (t, mis) => Store.S.moves.filter(x => x.type === 'frais' && x.tour === t.id || x.type === 'frais' && !x.tour && x.date === t.date && (FUEL_RX.test(x.category) || TOLL_RX.test(x.category)) && (!mis || x.missionId === mis.id));   // les frais de route de cette tournée : gasoil et péage, même jour, même mission
+/* l'essence (et le péage calculé) de la tournée suivent le trajet : à chaque changement d'ordre ou d'arrêt, le montant se recalcule. Un montant tapé à la main ne bouge plus. */
+const syncTourFrais = (t, mis, cost) => {
+  if (!cost) return; const auto = tourFrais(t, mis).filter(x => !x.fixed), fuel = auto.filter(x => FUEL_RX.test(x.category)), toll = auto.filter(x => x.tour === t.id && TOLL_RX.test(x.category)), ch = [];
+  const fit = (x, v) => { v = E.r2(v); if (Math.abs(E.num(x.amount) - v) >= 0.01 || x.date !== t.date || x.tour !== t.id) ch.push(Object.assign({}, x, { amount: v, date: t.date, tour: t.id })); };
+  if (fuel.length === 1 && cost.fuel > 0) fit(fuel[0], cost.fuel);
+  let drop = null; if (toll.length === 1 && cost.toll != null) { if (cost.toll >= 0.5) fit(toll[0], cost.toll); else drop = toll[0].id; }   // plus de péage sur le trajet : la ligne calculée part
+  if (ch.length || drop) setTimeout(() => { let ok = false; for (const x of ch) ok = Store.saveMove(x) || ok; if (drop) ok = Store.deleteMove(drop) || ok; if (ok) render(); }, 0);
+};
 const fraisDone = (t, mis) => tourFrais(t, mis).some(x => FUEL_RX.test(x.category));
 /* retirer d'un coup les frais de route de la tournée, avec « Annuler » pour les remettre */
 const undoTourFrais = (t, mis) => { const l = tourFrais(t, mis).map(x => E.clone(x)); if (!l.length) return; for (const x of l) if (!Store.deleteMove(x.id)) return;
@@ -3908,7 +3919,7 @@ const tourCard = (t, c, o) => {
   });
   if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
     st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
-  const cost = costOf(t, c.cfg); if (cost && cost.wait) ensureLegs(t, base);
+  const cost = costOf(t, c.cfg); if (cost && cost.wait) ensureLegs(t, base); syncTourFrais(t, mis, cost);
   const fr = cost || fraisDone(t, mis) ? tourFrais(t, mis) : [], done$ = fr.some(x => FUEL_RX.test(x.category)), bt = (id, ic, label, fn, cls) => h('button', { type: 'button', class: 'btn sm' + (cls ? ' ' + cls : ''), id, onclick: fn }, icon(ic, 15), label);
   const alts = o.full ? routeAlts(t) : [], key = t.stops.map(s => s.id).join(','), best = alts[0], extra = best && mt && mt.ok && mt.km - best.km >= 0.5 ? mt.km - best.km : 0;
   const warn = !base ? h('button', { type: 'button', class: 'note gold', id: 'tNoBase', onclick: baseSheet }, icon('pin', 18), h('span', null, 'Indique ton adresse de départ pour calculer le trajet.'))
@@ -3921,12 +3932,12 @@ const tourCard = (t, c, o) => {
     alts.length > 1 ? h('div', { class: 'rm-alts', id: 'tAlts' }, h('span', { class: 'label' }, 'Itinéraires'), alts.map((a, i) => h('button', { type: 'button', class: 'rm-alt', 'data-alt': i, 'aria-pressed': String(a.key === key), onclick: () => { if (a.key !== key) setOrder(t.id, a.stops.map(s => s.id), !a.short); } },
       h('span', { class: 'rm-alt-t' }, h('b', null, a.label), h('small', null, a.stops.filter(s => !s.done).map(stopName).join(' → '))), h('span', { class: 'rm-alt-r' }, h('b', null, `${E.nfmt(Math.round(a.km))} km`), h('small', null, fmtMin(a.min)))))) : null,
     h('div', { class: 'rm-f' },
-      cost ? (done$ ? h('span', { class: 'rm-ok' }, icon('check', 15), 'Frais ajoutés') : bt(null, 'receipt', 'Ajouter aux frais', () => fraisSheet({ missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Essence', v: cost.fuel }].concat(cost.toll >= 0.5 ? [{ cat: 'Péage', v: cost.toll }] : []) }))) : null,
+      cost ? (done$ ? h('span', { class: 'rm-ok' }, icon('check', 15), 'Frais ajoutés') : bt(null, 'receipt', 'Ajouter aux frais', () => fraisSheet({ tourId: t.id, missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Essence', v: cost.fuel }].concat(cost.toll >= 0.5 ? [{ cat: 'Péage', v: cost.toll }] : []) }))) : null,
       o.sheet ? null : bt(null, 'right', 'Ouvrir', () => tourSheet(t.id), 'grow-r'),
       fr.length ? h('div', { class: 'rm-fr' },   // chaque frais se touche pour le modifier ou le supprimer ; le péage s'ajoute à la fin ; tout se retire d'un coup
         fr.map(x => h('button', { type: 'button', class: 'rm-fx', 'data-move': x.id, 'aria-label': `${x.category}, ${E.eurc(x.amount)}. Modifier`, onclick: () => moveSheet({ id: x.id, missionId: x.missionId || undefined }) }, h('span', null, x.category), h('b', null, E.eurc(x.amount)), icon('edit', 13))),
         h('span', { class: 'rm-fa' },
-          fr.some(x => TOLL_RX.test(x.category)) ? null : bt(null, 'plus', 'Péage', () => fraisSheet({ missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Péage', v: cost && cost.toll >= 0.5 ? cost.toll : 0 }] })),
+          fr.some(x => TOLL_RX.test(x.category)) ? null : bt(null, 'plus', 'Péage', () => fraisSheet({ tourId: t.id, missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Péage', v: cost && cost.toll >= 0.5 ? cost.toll : 0 }] })),
           bt(null, 'undo', 'Retirer les frais', () => undoTourFrais(t, mis), 'danger'))) : null));
 };
 const tourRow = (t, c) => { const st = tourState(t); return h('button', { type: 'button', class: 'row', 'data-tour-row': t.id, onclick: () => tourSheet(t.id) }, dateBlock(t.date, true),
