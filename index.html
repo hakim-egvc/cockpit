@@ -604,6 +604,9 @@ dialog .toasts{position:static;padding:6px 16px}
 .ag-add{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--gold-soft);color:var(--gold-text)}
 .ag-d.past .ag-h,.ag-r.past{opacity:.5}
 .rm-f .grow-r{margin-left:auto}
+.rm-fr{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.rm-fx{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;border-radius:10px;background:var(--card-2);font-size:13px;color:var(--ink-2)}.rm-fx b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.rm-fx svg{color:var(--ink-3)}
+.rm-fa{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px}
 .tstop{padding:14px;background:transparent;border:1px solid var(--card-3)}.tstop-h{display:flex;align-items:center;gap:8px;margin-bottom:10px}.tstop-h b{font-size:14.5px}
 .tstop+.tstop{margin-top:10px}
 </style>
@@ -2444,7 +2447,7 @@ const fraisSheet = init => {
   const d = { date: E.okDate(init.date) ? init.date : (mission ? (live(mission) ? today : mission.date) : (ui.view === 'frais' && ui.ym !== c.cur ? E.monthStart(ui.ym) : today)), activity: init.activity || '', recurring: false };
   let uid = 0; const mk = (cat, o) => Object.assign({ k: ++uid, cat, v: '' }, o);
   let exp = [], rec = [], more = false; const used = {}; Store.S.moves.forEach(m => { if (m.type === 'frais') used[m.category] = (used[m.category] || 0) + 1; });
-  if (Array.isArray(init.items)) { const known = allCats(cfg(), ''); for (const it of init.items) { const k = known.find(x => sameCat(x, it.cat)); exp.push(mk(k || it.cat, { v: E.nfmt(it.v), custom: !k })); } }
+  if (Array.isArray(init.items)) { const known = allCats(cfg(), ''); for (const it of init.items) { const k = known.find(x => sameCat(x, it.cat)); exp.push(mk(k || it.cat, { v: E.num(it.v) > 0 ? E.nfmt(it.v) : '', custom: !k })); } }
   openSheet('Frais', (body, foot) => {
     const zCtx = h('div', { class: 'field', id: 'fCtx' }), zAct = h('div', { class: 'field', id: 'fActBox' }), zRows = h('div', { class: 'frows', id: 'fRows' }), zRec = h('div', { class: 'frows', id: 'fRecu' }), sumB = h('b', { id: 'fTotal' }), sumS = h('small', { id: 'fReste' });
     const zOpt = h('div', { id: 'fOpt' }, switchBtn('fRec', 'Frais fixes, chaque mois', false, v => { d.recurring = v; }));
@@ -2501,6 +2504,7 @@ const fraisSheet = init => {
       moreBox('fOpts', 'Date et options', d.date !== today, null, h('div', { class: 'field' }, h('label', { for: 'fDate' }, 'Date'), fDate), zAct, zOpt));
     add(foot, h('div', { class: 'fsum', 'aria-live': 'polite' }, sumB, sumS), h('button', { class: 'btn primary', type: 'button', id: 'fSave', onclick: save }, 'Enregistrer'));
     drawCtx(); draw(); update(); if (exp.length) markDirty();
+    const empty = exp.find(l => !l.v && l.inp); if (empty) setTimeout(() => empty.inp.focus(), 250);   // ex. le péage ajouté en fin de tournée : le montant à taper
   });
 };
 
@@ -3812,7 +3816,12 @@ const costOf = (t, cfg) => {
   let tk = 0, wait = false, fail = false; for (const l of m.legs) { if (!l) continue; if (l.p === 2) { if (legFail.has(t.id + l.a + '>' + l.b)) fail = true; else wait = true; } else tk += l.toll || 0; }
   return { fuel, toll: wait || fail ? null : Math.round(tk * f.toll * 100) / 100, tollKm: tk, wait, fail };
 };
-const fraisDone = (t, mis) => Store.S.moves.some(x => x.type === 'frais' && x.date === t.date && /essence|gasoil|gazole|carbu/i.test(x.category) && (!mis || x.missionId === mis.id));
+const FUEL_RX = /essence|gasoil|gazole|carbu/i, TOLL_RX = /p[ée]age|autoroute/i;
+const tourFrais = (t, mis) => Store.S.moves.filter(x => x.type === 'frais' && x.date === t.date && (FUEL_RX.test(x.category) || TOLL_RX.test(x.category)) && (!mis || x.missionId === mis.id));   // les frais de route de cette tournée : gasoil et péage, même jour, même mission
+const fraisDone = (t, mis) => tourFrais(t, mis).some(x => FUEL_RX.test(x.category));
+/* retirer d'un coup les frais de route de la tournée, avec « Annuler » pour les remettre */
+const undoTourFrais = (t, mis) => { const l = tourFrais(t, mis).map(x => E.clone(x)); if (!l.length) return; for (const x of l) if (!Store.deleteMove(x.id)) return;
+  toast(`${E.pl(l.length, 'frais retiré', 'frais retirés')}, ${E.eurc(l.reduce((a, x) => a + E.num(x.amount), 0))}`, { icon: 'trash', ms: 6500, action: { label: 'Annuler', fn: () => l.forEach(x => Store.saveMove(x)) } }); render(); };
 const fmtMin = m => (m < 60 ? `${Math.max(1, Math.round(m))} min` : E.durText(m / 60));
 const autoMx = new Set();
 const toursOf = cfg => { const t = cfg && cfg.tours && typeof cfg.tours === 'object' ? cfg.tours : {}; return { base: t.base || null, list: Array.isArray(t.list) ? t.list : [], fuel: t.fuel || null }; };
@@ -3890,7 +3899,7 @@ const tourCard = (t, c, o) => {
   if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
     st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
   const cost = costOf(t, c.cfg); if (cost && cost.wait) ensureLegs(t, base);
-  const done$ = fraisDone(t, mis), bt = (id, ic, label, fn, cls) => h('button', { type: 'button', class: 'btn sm' + (cls ? ' ' + cls : ''), id, onclick: fn }, icon(ic, 15), label);
+  const fr = cost || fraisDone(t, mis) ? tourFrais(t, mis) : [], done$ = fr.some(x => FUEL_RX.test(x.category)), bt = (id, ic, label, fn, cls) => h('button', { type: 'button', class: 'btn sm' + (cls ? ' ' + cls : ''), id, onclick: fn }, icon(ic, 15), label);
   const alts = o.full ? routeAlts(t) : [], key = t.stops.map(s => s.id).join(','), best = alts[0], extra = best && mt && mt.ok && mt.km - best.km >= 0.5 ? mt.km - best.km : 0;
   const warn = !base ? h('button', { type: 'button', class: 'note gold', id: 'tNoBase', onclick: baseSheet }, icon('pin', 18), h('span', null, 'Indique ton adresse de départ pour calculer le trajet.'))
     : t.stops.some(s => !s.done && !geoOk(s)) ? note('gold', 'alert', 'Adresse non reconnue : cet arrêt passe en dernier. Modifie-le et choisis l’adresse dans la liste.') : null;
@@ -3903,7 +3912,12 @@ const tourCard = (t, c, o) => {
       h('span', { class: 'rm-alt-t' }, h('b', null, a.label), h('small', null, a.stops.filter(s => !s.done).map(stopName).join(' → '))), h('span', { class: 'rm-alt-r' }, h('b', null, `${E.nfmt(Math.round(a.km))} km`), h('small', null, fmtMin(a.min)))))) : null,
     h('div', { class: 'rm-f' },
       cost ? (done$ ? h('span', { class: 'rm-ok' }, icon('check', 15), 'Frais ajoutés') : bt(null, 'receipt', 'Ajouter aux frais', () => fraisSheet({ missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Essence', v: cost.fuel }].concat(cost.toll >= 0.5 ? [{ cat: 'Péage', v: cost.toll }] : []) }))) : null,
-      o.sheet ? null : bt(null, 'right', 'Ouvrir', () => tourSheet(t.id), 'grow-r')));
+      o.sheet ? null : bt(null, 'right', 'Ouvrir', () => tourSheet(t.id), 'grow-r'),
+      fr.length ? h('div', { class: 'rm-fr' },   // chaque frais se touche pour le modifier ou le supprimer ; le péage s'ajoute à la fin ; tout se retire d'un coup
+        fr.map(x => h('button', { type: 'button', class: 'rm-fx', 'data-move': x.id, 'aria-label': `${x.category}, ${E.eurc(x.amount)}. Modifier`, onclick: () => moveSheet({ id: x.id, missionId: x.missionId || undefined }) }, h('span', null, x.category), h('b', null, E.eurc(x.amount)), icon('edit', 13))),
+        h('span', { class: 'rm-fa' },
+          fr.some(x => TOLL_RX.test(x.category)) ? null : bt(null, 'plus', 'Péage', () => fraisSheet({ missionId: mis ? mis.id : undefined, date: t.date, items: [{ cat: 'Péage', v: cost && cost.toll >= 0.5 ? cost.toll : 0 }] })),
+          bt(null, 'undo', 'Retirer les frais', () => undoTourFrais(t, mis), 'danger'))) : null));
 };
 const tourRow = (t, c) => { const st = tourState(t); return h('button', { type: 'button', class: 'row', 'data-tour-row': t.id, onclick: () => tourSheet(t.id) }, dateBlock(t.date, true),
   h('span', { class: 'row-t' }, h('b', null, t.stops.slice(0, 3).map(stopName).join(', ') + (t.stops.length > 3 ? '…' : '')), h('small', null, tourMeta(t))), h('span', { class: 'row-r' }, h('small', { class: st.over ? 'good' : null }, st.over ? 'Faite' : `${st.d}/${st.n}`))); };
