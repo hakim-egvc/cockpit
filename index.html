@@ -2618,13 +2618,14 @@ const accountRow = b => {
     h('span', { class: 'row-r' }, h('b', null, b.kind === 'dette' ? neg(bal) : E.eurc(bal))));
 };
 /* ---------- Épargne : ce qui est mis de côté ; les comptes, les cadeaux et les autres comptes se déplient ---------- */
-const viewEpargne = c => {   // version simple : ce que tu possèdes moins ce que tu dois, puis les comptes. Les objectifs et cadeaux restent enregistrés, juste plus affichés.
-  const w = c.s.wealth || {}, t = E.wealthTotals(w), all = E.bucketList(w), other = all.filter(b => b.kind === 'compte' || b.kind === 'dette'), save = all.filter(b => !other.includes(b)), more = (id, label, fn) => h('div', { class: 'fold-foot' }, link(id, label, fn));
-  return [hero({ id: 'saved', label: 'Patrimoine', value: t.net, sub: legend('patSplit', ['Épargne', meur(t.aside)], t.debts >= 0.5 ? ['Crédits', meur(t.debts)] : null) },
-      all.length ? h('div', { class: 'acts' }, h('button', { class: 'btn sm primary', type: 'button', id: 'saveIn', onclick: () => savingSheet({}) }, icon('plus', 16), 'Verser'), h('button', { class: 'btn sm', type: 'button', id: 'saveOut', onclick: () => savingSheet({ out: true }) }, icon('minus', 16), 'Retirer')) : null),
+const viewEpargne = c => {   // version simple : ce que tu as mis de côté (épargne, investissements) moins tes crédits. Pas de compte courant : il bouge tous les jours. Les anciennes données restent enregistrées.
+  const w = c.s.wealth || {}, t = E.wealthTotals(w), all = E.bucketList(w).filter(b => b.kind !== 'compte'), debts = all.filter(b => b.kind === 'dette'), save = all.filter(b => b.kind !== 'dette');
+  const kept = save.reduce((a, b) => a + Math.max(0, E.num(b.balance)), 0), owe = debts.reduce((a, b) => a + E.num(b.balance), 0), more = (id, label, fn) => h('div', { class: 'fold-foot' }, link(id, label, fn));
+  return [hero({ id: 'saved', label: 'Patrimoine', value: kept - owe, sub: owe >= 0.5 ? legend('patSplit', ['Mis de côté', meur(kept)], ['Crédits', meur(owe)]) : null },
+      save.length ? h('div', { class: 'acts' }, h('button', { class: 'btn sm primary', type: 'button', id: 'saveIn', onclick: () => savingSheet({}) }, icon('plus', 16), 'Verser'), h('button', { class: 'btn sm', type: 'button', id: 'saveOut', onclick: () => savingSheet({ out: true }) }, icon('minus', 16), 'Retirer')) : null),
     h('div', { class: 'folds' },
-      fold('fSave', 'Épargne', { n: save.length, v: eur(t.aside), open: true }, h('div', { id: 'buckets' }, save.map(accountRow)), more('addBucket', 'Ajouter un compte', () => bucketSheet(null, 'securite'))),
-      fold('fAccounts', 'Comptes courants et crédits', { n: other.length, open: true }, h('div', { id: 'accounts' }, other.map(accountRow)), more('addAccount', 'Ajouter un compte ou un crédit', () => bucketSheet(null, 'compte'))))];
+      fold('fSave', 'Épargne et investissements', { n: save.length, v: eur(kept), open: true }, h('div', { id: 'buckets' }, save.map(accountRow)), more('addBucket', 'Ajouter un compte', () => bucketSheet(null, 'securite'))),
+      debts.length ? fold('fAccounts', 'Crédits', { n: debts.length, v: eur(owe), open: true }, h('div', { id: 'accounts' }, debts.map(accountRow))) : null)];
 };
 
 /* le détail d'une facture, prêt à coller : une ligne par mission */
@@ -3512,7 +3513,7 @@ const bucketSheet = (id, kind) => {
     const setLbl = () => { lBal.textContent = d.kind === 'dette' ? 'Reste dû (€)' : (orig ? 'Solde (€)' : 'Solde de départ (€)'); zGoal.hidden = noGoal(); }; setLbl();
     add(body,
       h('div', { class: 'field' }, h('label', { for: 'bName' }, 'Nom'), fName, eName),
-      h('div', { class: 'field' }, h('label', { for: 'bKind' }, 'Type'), h('select', { class: 'input', id: 'bKind', onchange: e => { d.kind = e.target.value; setLbl(); } }, Object.entries(E.KINDS).map(([k, l]) => h('option', { value: k, selected: k === d.kind }, l)))),
+      h('div', { class: 'field' }, h('label', { for: 'bKind' }, 'Type'), h('select', { class: 'input', id: 'bKind', onchange: e => { d.kind = e.target.value; setLbl(); } }, Object.entries(E.KINDS).filter(([k]) => k !== 'compte' || d.kind === 'compte').map(([k, l]) => h('option', { value: k, selected: k === d.kind }, l)))),
       h('div', { class: 'field' }, lBal, inp('bBal', 'balance'), orig ? h('div', { class: 'hint' }, 'Le changer ajoute une correction aux mouvements.') : null),
       zGoal,
       orig ? h('button', { class: 'btn block danger', type: 'button', id: 'bRemove', onclick: async () => { if (!(await confirmBox({ title: `Supprimer ${orig.name} ?`, body: 'Le compte et ses mouvements disparaissent du suivi. Ton argent, lui, ne bouge pas.', ok: 'Supprimer', danger: true }))) return;
