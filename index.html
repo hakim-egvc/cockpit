@@ -624,10 +624,10 @@ dialog .toasts{position:static;padding:6px 16px}
     <div class="splash"><div class="lg"></div><div class="bar"></div></div>
   </main>
   <nav class="tabs" id="tabs" aria-label="Navigation principale" hidden>
-    <a href="#accueil" data-tab="accueil"><span>Accueil</span></a>
-    <a href="#planning" data-tab="planning"><span>Planning</span></a>
     <a href="#tournee" data-tab="tournee"><span>Tournées</span></a>
+    <a href="#planning" data-tab="planning"><span>Planning</span></a>
     <a href="#revenus" data-tab="revenus"><span>Argent</span></a>
+    <a href="#epargne" data-tab="epargne"><span>Patrimoine</span></a>
     <a href="#plus" data-tab="plus"><span>Plus</span></a>
   </nav>
   <button class="fab" id="addBtn" type="button" aria-label="Ajouter" hidden></button>
@@ -1503,10 +1503,10 @@ const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const MAX_AMOUNT = 1000000;
 const amountErr = (v, empty) => (!(v > 0) ? empty : (v > MAX_AMOUNT ? 'Montant trop élevé : vérifie ta saisie.' : ''));
 const dateErr = v => (E.okDate(v) ? '' : 'Indique une date valide.');
-const ui = { pm: 'next', view: 'accueil', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'accueil', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
-const VIEWS = ['accueil', 'planning', 'tournee', 'revenus', 'frais', 'plus', 'stats', 'urssaf', 'epargne'], SUB = ['frais', 'stats', 'urssaf', 'epargne'];   // s'ouvrent depuis Plus
-const ALIAS = { missions: 'planning', cockpit: 'accueil', mois: 'accueil', rapports: 'stats', tresorerie: 'accueil', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
-const TITLES = { accueil: 'Accueil', planning: 'Planning', tournee: 'Tournées', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Épargne' };
+const ui = { pm: 'next', view: 'tournee', ym: E.monthOf(E.today()), uy: E.today().slice(0, 4), day: E.today(), prev: 'tournee', flash: '', per: 'mois', from: '', to: '', sy: '', sm: '', rs: 'net', bf: 'all' };
+const VIEWS = ['tournee', 'planning', 'revenus', 'epargne', 'plus', 'frais', 'urssaf'], SUB = ['frais', 'urssaf'];   // version simple : tournées, planning, argent du mois, patrimoine. Frais et URSSAF s'ouvrent depuis Plus
+const ALIAS = { accueil: 'tournee', stats: 'revenus', patrimoine: 'epargne', missions: 'planning', cockpit: 'tournee', mois: 'revenus', rapports: 'revenus', tresorerie: 'revenus', paiements: 'revenus', argent: 'frais', objectifs: 'epargne', cadeaux: 'epargne', reglages: 'plus' };   // anciennes adresses
+const TITLES = { accueil: 'Accueil', planning: 'Planning', tournee: 'Tournées', revenus: 'Argent', frais: 'Frais', plus: 'Plus', stats: 'Stats', urssaf: 'URSSAF', epargne: 'Patrimoine' };
 const de = name => (/^[aeiouyéèh]/i.test(name) ? 'd’' : 'de ') + name;
 
 /* Paiement : tenu pour reçu à la date prévue une fois la facture partie (ses donneurs d'ordre paient à l'heure), sauf s'il dit le contraire d'un geste. */
@@ -1708,7 +1708,7 @@ const render = () => {
     try { paint(); } catch (err) {
       console.error(err);
       $('#main').replaceChildren(h('div', { class: 'skel' }, h('h1', null, 'Cet écran a planté'), h('p', null, 'Tes données sont intactes.'),
-        h('button', { class: 'btn dark', type: 'button', onclick: () => { ui.ym = E.monthOf(E.today()); if (location.hash !== '#accueil') location.hash = '#accueil'; else render(); } }, 'Recharger')));
+        h('button', { class: 'btn dark', type: 'button', onclick: () => { ui.ym = E.monthOf(E.today()); if (location.hash !== '#tournee') location.hash = '#tournee'; else render(); } }, 'Recharger')));
     }
   });
 };
@@ -2027,9 +2027,8 @@ const viewRevenus = c => {
     hero({ id: 'revNum', key: p.key, label: 'Chiffre d’affaires', value: base, sub: h('p', { class: 'hs', id: 'billSplit' }, h('button', { type: 'button', class: 'hs-go', id: 'goUrssaf', onclick: () => go('urssaf') }, 'URSSAF ', h('b', null, meur(Math.round(M.urssaf))), icon('right', 12)), h('button', { type: 'button', class: 'hs-go', id: 'goFrais', onclick: () => go('frais') }, 'Frais ', h('b', null, meur(Math.round(M.frais))), icon('right', 12))) }),
     h('div', { class: 'folds' }, netFold(M, p)),
     sec('Encaissé', side(meurc(base), 'billTotal'), counted.length || annex.length ? card('billList', counted.map(m => billRow(m, c, false)), annex.map(m => annexRow(m, c))) : none('Rien d’encaissé sur cette période.')),
-    h('div', { class: 'sheet-links', id: 'billActs' }, simples.map(cl => h('button', { class: 'link', type: 'button', 'data-monthpay': cl.id, onclick: () => revenueSheet({ clientId: cl.id }) }, `+ Montant ${cl.name}`)), counted.length ? link('billCopy', 'Copier le récap', () => copyText(recapBill(c, counted, p.label ? p.label.toLowerCase() : ''), 'Récap copié')) : null),
-    todo.length ? sec('À facturer', side(meurc(sum(todo)), 'openTotal'), card('openList', todo.map(m => billRow(m, c, true)))) : null,
-    profitBlock(c, p)];
+    h('div', { class: 'sheet-links', id: 'billActs' }, simples.map(cl => h('button', { class: 'link', type: 'button', 'data-monthpay': cl.id, onclick: () => revenueSheet({ clientId: cl.id }) }, `+ Montant ${cl.name}`)), null),
+    todo.length ? sec('À facturer', side(meurc(sum(todo)), 'openTotal'), card('openList', todo.map(m => billRow(m, c, true)))) : null];
 };
 /* ---------- rentabilité par donneur d'ordre : les missions faites sur la période (date de mission), moins l'URSSAF et leurs frais ---------- */
 const hoursOf = (m, cfg) => { if (m.closed && E.num(m.realH) > 0) return E.num(m.realH); const hh = E.missionHours(m); if (hh > 0 || m.noDay) return hh; const cl = ((cfg && cfg.clients) || {})[m.clientId]; return E.num(m.days) * baseH(cl); };   // sans horaires : la base d'une journée
@@ -2615,20 +2614,17 @@ const giftRow = (x, isNext) => {
 };
 const accountRow = b => {
   const goal = E.num(b.goal), bal = E.num(b.balance), g = goal > 0 && b.kind !== 'dette' && b.kind !== 'compte';
-  return h('button', { type: 'button', class: 'row', 'data-bucket': b.id, 'aria-label': `${b.name}, ${eur(bal)}. Ouvrir`, onclick: () => accountSheet(b.id) }, h('span', { class: 'row-t' }, h('b', null, b.name), h('small', null, g ? `Objectif ${eur(goal)}` : E.KINDS[b.kind] || '')),
-    h('span', { class: 'row-r' }, h('b', null, b.kind === 'dette' ? neg(bal) : E.eurc(bal)), g ? h('small', { class: bal >= goal - 0.5 ? 'good' : null }, pc(Math.max(0, bal) / goal)) : null));
+  return h('button', { type: 'button', class: 'row', 'data-bucket': b.id, 'aria-label': `${b.name}, ${eur(bal)}. Ouvrir`, onclick: () => accountSheet(b.id) }, h('span', { class: 'row-t' }, h('b', null, b.name), h('small', null, E.KINDS[b.kind] || '')),
+    h('span', { class: 'row-r' }, h('b', null, b.kind === 'dette' ? neg(bal) : E.eurc(bal))));
 };
 /* ---------- Épargne : ce qui est mis de côté ; les comptes, les cadeaux et les autres comptes se déplient ---------- */
-const viewEpargne = c => {
-  const w = c.s.wealth || {}, t = E.wealthTotals(w), all = E.bucketList(w), other = all.filter(b => b.kind === 'compte' || b.kind === 'dette'), save = all.filter(b => !other.includes(b)), gl = gifts(w), next = gl.find(x => !x.done && x.left != null), pts = savingsPoints(w, c.cur);
-  const dl = pts.length >= 2 ? pts[pts.length - 1].v - pts[pts.length - 2].v : 0, more = (id, label, fn) => h('div', { class: 'fold-foot' }, link(id, label, fn));
-  return [hero({ id: 'saved', label: 'Mis de côté', value: t.aside, side: t.ideal > 0 ? h('span', { class: 'hchip', id: 'saveGoal' }, `${pc(t.saved / t.ideal)} de ${eur(t.ideal)}`) : null, sub: Math.abs(dl) >= 1 ? h('p', { class: 'hs', id: 'saveDelta' }, h('span', { class: dl > 0 ? 'good' : 'bad' }, `${dl > 0 ? '+' : '−'} ${eur(Math.abs(dl))} ce mois-ci`)) : null },
-      new Set(pts.map(q => Math.round(q.v))).size > 1 ? areaChart(pts) : null,
+const viewEpargne = c => {   // version simple : ce que tu possèdes moins ce que tu dois, puis les comptes. Les objectifs et cadeaux restent enregistrés, juste plus affichés.
+  const w = c.s.wealth || {}, t = E.wealthTotals(w), all = E.bucketList(w), other = all.filter(b => b.kind === 'compte' || b.kind === 'dette'), save = all.filter(b => !other.includes(b)), more = (id, label, fn) => h('div', { class: 'fold-foot' }, link(id, label, fn));
+  return [hero({ id: 'saved', label: 'Patrimoine', value: t.net, sub: legend('patSplit', ['Épargne', meur(t.aside)], t.debts >= 0.5 ? ['Crédits', meur(t.debts)] : null) },
       all.length ? h('div', { class: 'acts' }, h('button', { class: 'btn sm primary', type: 'button', id: 'saveIn', onclick: () => savingSheet({}) }, icon('plus', 16), 'Verser'), h('button', { class: 'btn sm', type: 'button', id: 'saveOut', onclick: () => savingSheet({ out: true }) }, icon('minus', 16), 'Retirer')) : null),
     h('div', { class: 'folds' },
-      fold('fSave', 'Comptes d’épargne', { n: save.length, v: eur(t.aside), open: true }, h('div', { id: 'buckets' }, save.map(accountRow)), more('addBucket', 'Ajouter un compte', () => bucketSheet(null, 'securite'))),
-      fold('fGifts', 'Cadeaux', { n: gl.length }, h('div', { id: 'ladder' }, gl.map(x => giftRow(x, x === next))), more('addGift', 'Ajouter un cadeau', () => giftSheet(null))),
-      fold('fAccounts', 'Comptes courants et crédits', { n: other.length }, h('div', { id: 'accounts' }, other.map(accountRow)), more('addAccount', 'Ajouter un compte ou un crédit', () => bucketSheet(null, 'compte'))))];
+      fold('fSave', 'Épargne', { n: save.length, v: eur(t.aside), open: true }, h('div', { id: 'buckets' }, save.map(accountRow)), more('addBucket', 'Ajouter un compte', () => bucketSheet(null, 'securite'))),
+      fold('fAccounts', 'Comptes courants et crédits', { n: other.length, open: true }, h('div', { id: 'accounts' }, other.map(accountRow)), more('addAccount', 'Ajouter un compte ou un crédit', () => bucketSheet(null, 'compte'))))];
 };
 
 /* le détail d'une facture, prêt à coller : une ligne par mission */
@@ -2883,14 +2879,9 @@ const viewPlus = c => {
   const nCl = E.clientList(c.cfg).filter(x => !x.archived).length, srcs = Array.isArray(c.cfg.sources) ? c.cfg.sources : [], th = prefs.get('theme', 'dark');
   return [h('div', { class: 'card', id: 'plusMain', style: { marginTop: '10px' } },
       rowBtn('openFrais', 'receipt', 'Frais', () => go('frais'), null, (v => (v >= 0.5 ? meur(v) : ''))(sum(c.s.moves.filter(x => x.type === 'frais' && E.monthOf(x.date) === c.cur)))),
-      rowBtn('openStats', 'chart', 'Stats', () => go('stats', () => { ui.sy = ''; ui.sm = ''; })),
       rowBtn('openUrssaf', 'bank', 'URSSAF', () => go('urssaf', () => { ui.uy = y; }), null, left >= 0.5 ? `${eur(left)} à payer` : ''),
-      rowBtn('saveOpen', 'wallet', 'Épargne', () => go('epargne'), null, eur(t.aside)),
-      rowBtn('openGear', 'tool', 'Matériel', gearSheet, null, (gs => `${gs.own} / ${gs.total}`)(gearStats(c, E.clone(gearOf(c.cfg))))),
-      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : ''),
-      rowBtn('openHist', 'clock', 'Historique', historySheet, null, Store.journal.list.length ? String(Store.journal.list.length) : '')),
+      rowBtn('openPrivacy', 'lock', 'Confidentialité', privacySheet, null, window.cockpitLock && window.cockpitLock.hasPin() ? 'Code actif' : '')),
     sec('Réglages', null, card('setList',
-      rowBtn('setGoal', 'target', 'Objectif mensuel', goalSheet, null, c.goal > 0 ? eur(c.goal) : 'Aucun'),
       rowBtn('setClients', 'user', 'Donneurs d’ordre', clientsSheet, null, String(nCl)),
       rowBtn('setCats', 'receipt', 'Catégories de frais', catsSheet, null, String(allCats(c.cfg, '').length)),
       rowBtn('setSrcs', 'euro', 'Revenus sans URSSAF', sourcesSheet, null, srcs.length ? String(srcs.length) : ''),
@@ -4079,13 +4070,13 @@ const viewPlanning = c => {
   const ym = ui.ym, list = c.plan.filter(m => !m.noDay && E.monthOf(m.date) <= ym && E.monthOf(E.missionEnd(m)) >= ym).sort(byDate);
   return [seg, periodBar('mois'), calendar(c, ym), list.length ? [agSum(list, 'monthSum'), agenda(list, c, E.monthStart(ym))] : none('Rien ce mois-ci. Touche un jour pour ajouter une mission.')];
 };
-const route = () => { const v0 = (location.hash || '').replace('#', ''), v = ALIAS[v0] || v0, nv = VIEWS.includes(v) ? v : 'accueil', changed = nv !== ui.view; if (changed && !SUB.includes(ui.view)) ui.prev = ui.view; ui.view = nv; render(); if (changed) { window.scrollTo(0, 0); $('#addBtn').classList.remove('away'); } };
+const route = () => { const v0 = (location.hash || '').replace('#', ''), v = ALIAS[v0] || v0, nv = VIEWS.includes(v) ? v : 'tournee', changed = nv !== ui.view; if (changed && !SUB.includes(ui.view)) ui.prev = ui.view; ui.view = nv; render(); if (changed) { window.scrollTo(0, 0); $('#addBtn').classList.remove('away'); } };
 /* le + ajoute ce dont parle l'écran : une mission, des frais, l'URSSAF d'un mois, un versement. Sur l'accueil et les revenus, il propose le choix. */
 const addNew = () => (ui.view === 'tournee' ? addPlanSheet() : ui.view === 'planning' ? missionSheet({}) : ui.view === 'frais' ? fraisSheet({}) : ui.view === 'urssaf' ? urssafEntry({}) : ui.view === 'epargne' ? savingSheet({}) : addSheet());
 const boot = () => {
   applyTheme(prefs.get('theme', 'dark'));
   $('#addBtn').append(icon('plus', 24)); $('#sheetClose').append(icon('x', 20)); $('#back').append(icon('left', 20));
-  const tabIcons = { accueil: 'dial', planning: 'calendar', tournee: 'route', revenus: 'euro', plus: 'more' };
+  const tabIcons = { tournee: 'route', planning: 'calendar', revenus: 'euro', epargne: 'wallet', plus: 'more' };
   document.querySelectorAll('#tabs a').forEach(a => a.prepend(icon(tabIcons[a.dataset.tab], 21)));
   $('#addBtn').onclick = addNew;
   $('#sheetClose').onclick = askClose;
