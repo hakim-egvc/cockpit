@@ -970,9 +970,10 @@ const E = (() => {
         if (Number.isFinite(+x.km) && x.km != null && x.km !== '') { o.km = +x.km; o.min = Math.max(0, num(x.min)); o.how = x.how === 'vol' ? 'vol' : 'route'; }
         if (typeof x.at === 'string') o.at = x.at.slice(0, 30);
         if (x.manual === true) o.manual = true;
+        if (isObj(x.legx)) { const lx = {}; for (const k of Object.keys(x.legx).slice(-40)) { const v = x.legx[k]; if (k.length <= 90 && isObj(v) && [v.km, v.min, v.toll].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0)) lx[k] = { km: v.km, min: v.min, toll: v.toll }; } if (Object.keys(lx).length) o.legx = lx; }   // étapes détaillées : km, minutes, km de péage
         if (isObj(x.tolls)) { const tl = {}; for (const k of Object.keys(x.tolls).slice(-40)) { const v = x.tolls[k]; if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && k.length <= 90) tl[k] = v; } if (Object.keys(tl).length) o.tolls = tl; }
         { const mx = x.mx, k = isObj(mx) && Array.isArray(mx.ids) ? mx.ids.length : 0, sq = M => Array.isArray(M) && M.length === k && M.every(r => Array.isArray(r) && r.length === k && r.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0));
-          if (k >= 2 && k <= 41 && mx.ids.every(i => typeof i === 'string') && sq(mx.D) && sq(mx.T)) { o.mx = { ids: mx.ids.slice(), D: mx.D, T: mx.T, how: mx.how === 'vol' ? 'vol' : 'route' }; if (sq(mx.P) && mx.P.every(r => r.every(v => v === 0 || v === 1 || v === 2))) o.mx.P = mx.P; if (mx.v === 2) o.mx.v = 2; } }   // trajets entre les points, pour réordonner hors ligne
+          if (k >= 2 && k <= 41 && mx.ids.every(i => typeof i === 'string') && sq(mx.D) && sq(mx.T)) { o.mx = { ids: mx.ids.slice(), D: mx.D, T: mx.T, how: mx.how === 'vol' ? 'vol' : 'route' }; if (sq(mx.P) && mx.P.every(r => r.every(v => v === 0 || v === 1 || v === 2))) o.mx.P = mx.P; if (mx.v === 2 || mx.v === 3) o.mx.v = mx.v; } }   // trajets entre les points, pour réordonner hors ligne
         return o;
       });
       if (isObj(t.fuel)) { const f = {}; for (const [k, lo, hi] of [['l100', 1, 30], ['price', 0.3, 5], ['toll', 0, 1]]) { const v = num(t.fuel[k]); if (v >= lo && v <= hi) f[k] = v; } if (Object.keys(f).length) t.fuel = f; else delete t.fuel; } else delete t.fuel;
@@ -3709,22 +3710,21 @@ const geocode = async q => {
 };
 /* la matrice des trajets (km et minutes, sans trafic) entre la maison et chaque arrêt : gardée dans la tournée,
    elle permet de réordonner et de comparer les itinéraires sans réseau */
-const TOLL_GAIN = 15;   // minutes : en dessous de ce gain, on évite le péage
+const TOLL_GAIN = 15;   // minutes : en dessous de ce gain, on prend la route sans péage
 const buildMx = async (base, stops) => {
-  const g = stops.filter(geoOk), pts = [base.geo].concat(g.map(s => s.geo)), A = (await roadMatrix(pts)) || birdMatrix(pts), B = A.how === 'route' ? await roadMatrix(pts, true) : null;
-  const n = pts.length, D = [], T = [], P = [];   // P : 0 = sans péage, 1 = avec péage (gain de 15 min ou plus), 2 = inconnu
-  for (let a = 0; a < n; a++) { D.push([]); T.push([]); P.push([]); for (let b = 0; b < n; b++) {
-    const free = B && Number.isFinite(B.T[a][b]) && Number.isFinite(B.D[a][b]), slow = free ? B.T[a][b] - A.T[a][b] : 0, useFree = free && slow < TOLL_GAIN;
-    D[a].push(Math.round((useFree ? B.D[a][b] : A.D[a][b]) * 10) / 10); T[a].push(Math.round(useFree ? B.T[a][b] : A.T[a][b])); P[a].push(a === b ? 0 : useFree ? 0 : free && slow >= 0.5 ? 1 : B ? 0 : 2);
-  } }
-  return { v: 2, ids: ['@base'].concat(g.map(s => s.id)), D, T, P, how: A.how };
+  const g = stops.filter(geoOk), pts = [base.geo].concat(g.map(s => s.geo)), M = (await roadMatrix(pts)) || birdMatrix(pts);
+  return { v: 3, ids: ['@base'].concat(g.map(s => s.id)), D: M.D.map(r => r.map(v => Math.round(v * 10) / 10)), T: M.T.map(r => r.map(v => Math.round(v))), how: M.how };
 };
 /* les trajets de la tournée dans son ordre actuel : un par étape (null si une adresse manque), et les totaux */
 const legsOf = t => {
   const mx = t.mx; if (!mx) return null;
   const ix = new Map(mx.ids.map((id, i) => [id, i])), seq = ['@base'].concat(t.stops.map(s => s.id)); if (t.back !== false) seq.push('@base');
   const legs = []; let km = 0, min = 0, ok = true;
-  for (let i = 1; i < seq.length; i++) { const a = ix.get(seq[i - 1]), b = ix.get(seq[i]); if (a == null || b == null) { legs.push(null); ok = false; continue; } legs.push({ km: mx.D[a][b], min: mx.T[a][b], p: mx.P ? mx.P[a][b] : 2, a: mx.ids[a], b: mx.ids[b] }); km += mx.D[a][b]; min += mx.T[a][b]; }
+  for (let i = 1; i < seq.length; i++) {
+    const a = ix.get(seq[i - 1]), b = ix.get(seq[i]); if (a == null || b == null) { legs.push(null); ok = false; continue; }
+    const x = t.legx && t.legx[seq[i - 1] + '>' + seq[i]], l = x ? { km: x.km, min: x.min, toll: x.toll, p: x.toll > 0 ? 1 : 0 } : { km: mx.D[a][b], min: mx.T[a][b], p: 2 };
+    l.a = seq[i - 1]; l.b = seq[i]; legs.push(l); km += l.km; min += l.min;
+  }
   return { legs, km: Math.round(km * 10) / 10, min: Math.round(min), ok };
 };
 /* les itinéraires possibles pour ce qu'il reste à faire : le plus court, le plus rapide, puis les suivants (jusqu'à 3).
@@ -3772,35 +3772,45 @@ const setOrder = async (id, ids, manual) => {
     t.manual = !!manual;
   });
 };
-const tollFetch = async pts => {
-  if (navigator.onLine === false || pts.length < 2) return null;
+const num0 = v => (Number.isFinite(+v) ? +v : 0);
+const valRoute = async (a, b, avoid) => {
+  const q = { locations: [{ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }], costing: 'auto', units: 'kilometers', directions_type: 'maneuvers', costing_options: { auto: { use_tolls: avoid ? 0 : 0.5 } } };
   try {
-    const r = await inTime(fetch(`https://router.project-osrm.org/route/v1/driving/${pts.map(p => `${p.lon},${p.lat}`).join(';')}?overview=false&steps=true`), 12000);
-    if (!r.ok) return null; const j = await r.json(); if (j.code !== 'Ok' || !j.routes || !j.routes[0]) return null;
-    let toll = 0; for (const lg of j.routes[0].legs || []) for (const st of lg.steps || []) if ((st.intersections || []).some(x => Array.isArray(x.classes) && x.classes.includes('toll'))) toll += num0(st.distance);
-    return Math.round(toll / 100) / 10;
+    const r = await inTime(fetch('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(q))), 15000); if (!r.ok) return null;
+    const j = await r.json(), tr = j && j.trip; if (!tr || !tr.summary || !Number.isFinite(+tr.summary.length)) return null;
+    let toll = 0; for (const lg of tr.legs || []) for (const m of lg.maneuvers || []) if (m.toll) toll += num0(m.length);
+    return { km: +tr.summary.length, min: num0(tr.summary.time) / 60, toll };
   } catch (e) { return null; }
 };
-const num0 = v => (Number.isFinite(+v) ? +v : 0);
-const tollAsk = new Set();
+const legChoice = async (ga, gb) => {
+  const A = await valRoute(ga, gb, false); if (!A) return null;
+  const r = x => ({ km: Math.round(x.km * 10) / 10, min: Math.round(x.min), toll: Math.round(x.toll * 10) / 10 });
+  if (A.toll < 0.5) return r(Object.assign(A, { toll: 0 }));
+  const B = await valRoute(ga, gb, true);
+  return B && B.min - A.min < TOLL_GAIN ? r(B) : r(A);
+};
+const legAsk = new Set(), legFail = new Set();
 const geoById = (t, base, id) => (id === '@base' ? base && base.geo : (t.stops.find(s => s.id === id) || {}).geo);
-const tollLegs = t => { const m = legsOf(t); return m ? m.legs.filter(l => l && l.p !== 0) : []; };
-const ensureToll = (t, base) => {
+const ensureLegs = (t, base) => {
   if (!base || navigator.onLine === false) return;
-  const need = tollLegs(t).filter(l => !(t.tolls && (l.a + '>' + l.b) in t.tolls) && !tollAsk.has(t.id + l.a + '>' + l.b)); if (!need.length) return;
-  need.forEach(l => tollAsk.add(t.id + l.a + '>' + l.b));
+  const m = legsOf(t), need = m ? m.legs.filter(l => l && l.p === 2 && !legAsk.has(t.id + l.a + '>' + l.b) && !legFail.has(t.id + l.a + '>' + l.b)) : []; if (!need.length) return;
+  need.forEach(l => legAsk.add(t.id + l.a + '>' + l.b));
   setTimeout(async () => {
     const got = {};
-    for (const l of need) { const ga = geoById(t, base, l.a), gb = geoById(t, base, l.b); if (!ga || !gb) continue; const km = await tollFetch([ga, gb]); tollAsk.delete(t.id + l.a + '>' + l.b); if (km != null) got[l.a + '>' + l.b] = km; }
-    if (Object.keys(got).length) saveTours(T => { const x = T.list.find(y => y.id === t.id); if (!x) return; const o = Object.assign({}, x.tolls, got), ks = Object.keys(o); for (const k of ks.slice(0, Math.max(0, ks.length - 40))) delete o[k]; x.tolls = o; });
-  }, 80);
+    for (const l of need) {
+      const k = l.a + '>' + l.b, ga = geoById(t, base, l.a), gb = geoById(t, base, l.b), x = ga && gb ? await legChoice(ga, gb) : null;
+      legAsk.delete(t.id + k); if (x) got[k] = x; else legFail.add(t.id + k);
+    }
+    if (Object.keys(got).length) saveTours(T => { const y = T.list.find(z => z.id === t.id); if (!y) return; const o = Object.assign({}, y.legx, got), ks = Object.keys(o); for (const k of ks.slice(0, Math.max(0, ks.length - 40))) delete o[k]; y.legx = o; delete y.tolls; });
+    else render();
+  }, 60);
 };
 const costOf = (t, cfg) => {
   const m = legsOf(t), km = m ? m.km : t.km; if (km == null) return null;
   const f = fuelOf(cfg), fuel = Math.round(km * f.l100 / 100 * f.price * 100) / 100;
   if (!m) return { fuel, toll: null };
-  let tk = 0, ok = true; for (const l of m.legs) { if (!l || l.p === 0) continue; const k = l.a + '>' + l.b; if (t.tolls && k in t.tolls) tk += t.tolls[k]; else ok = false; }
-  return { fuel, toll: ok ? Math.round(tk * f.toll * 100) / 100 : null, tollKm: ok ? tk : null };
+  let tk = 0, wait = false, fail = false; for (const l of m.legs) { if (!l) continue; if (l.p === 2) { if (legFail.has(t.id + l.a + '>' + l.b)) fail = true; else wait = true; } else tk += l.toll || 0; }
+  return { fuel, toll: wait || fail ? null : Math.round(tk * f.toll * 100) / 100, tollKm: tk, wait, fail };
 };
 const fraisDone = (t, mis) => Store.S.moves.some(x => x.type === 'frais' && x.date === t.date && /essence|gasoil|gazole|carbu/i.test(x.category) && (!mis || x.missionId === mis.id));
 const fmtMin = m => (m < 60 ? `${Math.max(1, Math.round(m))} min` : E.durText(m / 60));
@@ -3864,8 +3874,8 @@ const sortable = (ol, onDrop) => {
 /* la feuille de route : départ, arrêts numérotés dans l'ordre, retour. L'arrêt en cours porte « Y aller » et « Terminer ». */
 const tourCard = (t, c, o) => {
   o = o || {}; const st = tourState(t), T = toursOf(c.cfg), base = T.base, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null, mt = legsOf(t), drag = !!o.full && st.n - st.d > 1;
-  if ((!t.mx || t.mx.v !== 2) && base && navigator.onLine !== false && t.stops.some(s => geoOk(s) || s.place) && !autoMx.has(t.id)) { autoMx.add(t.id); setTimeout(() => reTour(t.id, true), 50); }   // trajets à (re)calculer : le plus court, sauf ordre choisi à la main
-  const leg = i => { const l = mt && mt.legs[i]; return l ? h('li', { class: 'rm-leg', 'aria-hidden': 'true' }, h('span'), h('span', null, icon('voiture', 13), `${fmtMin(l.min)} · ${E.nfmt(Math.round(l.km))} km${l.p === 1 ? ' · péage' : ''}`)) : null; };
+  if ((!t.mx || t.mx.v !== 3) && base && navigator.onLine !== false && t.stops.some(s => geoOk(s) || s.place) && !autoMx.has(t.id)) { autoMx.add(t.id); setTimeout(() => reTour(t.id, true), 50); }   // trajets à (re)calculer : le plus court, sauf ordre choisi à la main
+  const leg = i => { const l = mt && mt.legs[i]; return l ? h('li', { class: 'rm-leg', 'aria-hidden': 'true' }, h('span'), h('span', null, icon('voiture', 13), `${fmtMin(l.min)} · ${E.nfmt(Math.round(l.km))} km${l.p === 1 ? ` · péage ≈ ${E.eurc(Math.round(l.toll * fuelOf(c.cfg).toll * 100) / 100)}` : ''}`)) : null; };
   const items = [h('li', { class: 'rm-s rm-home' + (st.d ? ' done' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Départ'), h('small', null, base ? base.label : 'Adresse de départ à indiquer')))];
   t.stops.forEach((s, i) => {
     const cur = st.cur === s, city = cityOf(s.place), sub = s.done ? `Fait${s.doneAt ? ' à ' + s.doneAt.replace(':', ' h ') : ''}` : [s.spot && s.place ? s.place : (s.spot ? '' : city), s.place && !geoOk(s) ? 'adresse à vérifier' : '', !s.place ? 'adresse à ajouter' : ''].filter(Boolean).join(' · ');
@@ -3879,14 +3889,14 @@ const tourCard = (t, c, o) => {
   });
   if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
     st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
-  const cost = costOf(t, c.cfg); if (cost && cost.toll == null) ensureToll(t, base);
+  const cost = costOf(t, c.cfg); if (cost && cost.wait) ensureLegs(t, base);
   const done$ = fraisDone(t, mis), bt = (id, ic, label, fn, cls) => h('button', { type: 'button', class: 'btn sm' + (cls ? ' ' + cls : ''), id, onclick: fn }, icon(ic, 15), label);
   const alts = o.full ? routeAlts(t) : [], key = t.stops.map(s => s.id).join(','), best = alts[0], extra = best && mt && mt.ok && mt.km - best.km >= 0.5 ? mt.km - best.km : 0;
   const warn = !base ? h('button', { type: 'button', class: 'note gold', id: 'tNoBase', onclick: baseSheet }, icon('pin', 18), h('span', null, 'Indique ton adresse de départ pour calculer le trajet.'))
     : t.stops.some(s => !s.done && !geoOk(s)) ? note('gold', 'alert', 'Adresse non reconnue : cet arrêt passe en dernier. Modifie-le et choisis l’adresse dans la liste.') : null;
   const ol = h('ol', { class: 'rm-l' }, items.filter(Boolean)); if (drag) sortable(ol, ids => setOrder(t.id, ids, true));
   return h('div', { class: 'rm', 'data-tour': t.id },
-    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t)), cost ? h('small', { class: 'rm-cost' }, `≈ ${E.eurc(cost.fuel)} de gasoil · ${cost.toll == null ? 'péage en calcul' : cost.toll >= 0.5 ? `${E.eurc(cost.toll)} de péage` : 'sans péage'}`) : null, extra ? h('small', { class: 'gold', id: 'tExtra' }, `Ton ordre : +${E.nfmt(Math.round(extra))} km, ${mt.min - best.min >= 1 ? '+' + fmtMin(mt.min - best.min) : 'même temps'} par rapport au plus court`) : null), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
+    h('div', { class: 'rm-h' }, h('span', { class: 'rm-ht' }, h('b', null, [whenOf(t.date, c.today), cl ? cl.name : t.name || ''].filter(Boolean).join(' · ')), h('small', null, tourMeta(t)), cost ? h('small', { class: 'rm-cost' }, `≈ ${E.eurc(cost.fuel)} de gasoil · ${cost.toll == null ? (cost.fail ? 'péage non calculé (réseau)' : 'péage en calcul…') : cost.toll >= 0.5 ? `${E.eurc(cost.toll)} de péage` : 'sans péage'}`) : null, extra ? h('small', { class: 'gold', id: 'tExtra' }, `Ton ordre : +${E.nfmt(Math.round(extra))} km, ${mt.min - best.min >= 1 ? '+' + fmtMin(mt.min - best.min) : 'même temps'} par rapport au plus court`) : null), st.n ? h('span', { class: 'rm-p' + (st.over ? ' good' : '') }, `${st.d}/${st.n}`) : null),
     warn, ol,
     drag ? h('p', { class: 'rm-tip' }, 'Glisse un arrêt par sa poignée pour changer l’ordre : les temps se recalculent.') : null,
     alts.length > 1 ? h('div', { class: 'rm-alts', id: 'tAlts' }, h('span', { class: 'label' }, 'Itinéraires'), alts.map((a, i) => h('button', { type: 'button', class: 'rm-alt', 'data-alt': i, 'aria-pressed': String(a.key === key), onclick: () => { if (a.key !== key) setOrder(t.id, a.stops.map(s => s.id), !a.short); } },
