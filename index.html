@@ -580,7 +580,7 @@ dialog .toasts{position:static;padding:6px 16px}
 .rm .note{width:100%;text-align:left}
 .rm-s{grid-template-columns:28px minmax(0,1fr) auto}
 .rm-grip{align-self:center;display:grid;place-items:center;width:40px;height:44px;margin-right:-8px;color:var(--ink-3);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
-.rm-s.drag{z-index:5;background:var(--card-2);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.rm-s.drag{position:relative;z-index:5;transition:none;background:var(--card-2);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
 .rm-l.dragging .rm-s:not(.drag){transition:transform .16s ease}.rm-l.dragging .rm-leg{opacity:0}
 .rm-leg{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;font-size:12px;color:var(--ink-3)}
 .rm-leg::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--card-3)}
@@ -2455,7 +2455,7 @@ const fraisSheet = init => {
     const totals = () => { const t = { frais: 0, recu: 0, n: 0, bad: null }; for (const [l, plus] of exp.map(x => [x, false]).concat(rec.map(x => [x, true]))) { const v = calc(l.v); if (!Number.isFinite(v) || v < 0 || v > MAX_AMOUNT) { if (!t.bad) t.bad = l; continue; } if (v > 0) { t.n++; if (plus) t.recu += v; else t.frais += v; } } return t; };
     const update = () => {
       const t = totals(); sumB.textContent = `Total ${E.eurc(t.frais)}`.replace(/ (?=€)/g, ' ');
-      if (mission) { const r = resteOf(mission, Store.S.moves, c.rate, t.recu - t.frais), a = E.num(mission.amount); sumS.textContent = `Net de la mission ${E.eurc(r)}`; sumS.className = r < 0 ? 'bad' : ''; }
+      if (mission && !mission.free && E.num(mission.amount) > 0 && !/fil\s*rouge/i.test((clientOf(c, mission.clientId) || {}).name || '')) { const r = resteOf(mission, Store.S.moves, c.rate, t.recu - t.frais), a = E.num(mission.amount); sumS.textContent = `Net de la mission ${E.eurc(r)}`; sumS.className = r < 0 ? 'bad' : ''; }
       else { sumS.textContent = t.recu > 0 ? `Reçu + ${E.eurc(t.recu)}` : ''; sumS.className = ''; }
     };
     const row = (l, plus) => {
@@ -3862,39 +3862,49 @@ const reTour = async (id, quiet) => {
     TT.list[i] = Object.assign({}, cur, { stops, at: o.at }); for (const k of ['mx', 'km', 'min', 'how']) { if (o[k] != null) TT.list[i][k] = o[k]; else delete TT.list[i][k]; } if (!quiet || !cur.manual) TT.list[i].manual = false; })) return;
   if (!quiet) toast(o.km != null ? `Le plus court : ${E.nfmt(Math.round(o.km))} km, ${fmtMin(o.min)}${o.how === 'vol' ? ' (estimé, sans réseau)' : ''}` : 'Adresses introuvables : vérifie-les.', { icon: o.km != null ? 'check' : 'alert' });
 };
-/* glisser un arrêt par sa poignée : les autres s'écartent, l'ordre s'enregistre au lâcher */
+/* glisser un arrêt par sa poignée : les autres s'écartent de la place exacte de l'arrêt tenu, la liste défile près des bords, l'ordre s'enregistre au lâcher */
 const sortable = (ol, onDrop) => {
+  const scroller = el => { for (let x = el.parentElement; x && x !== document.body; x = x.parentElement) { const oy = getComputedStyle(x).overflowY; if ((oy === 'auto' || oy === 'scroll') && x.scrollHeight > x.clientHeight) return x; } return document.scrollingElement || document.documentElement; };
   ol.addEventListener('pointerdown', e => {
-    const hd = e.target.closest('.rm-grip'); if (!hd) return;
-    const li = hd.closest('li'), items = [...ol.querySelectorAll('li[data-move]')], i0 = items.indexOf(li); if (i0 < 0) return;
-    e.preventDefault(); const rects = items.map(x => x.getBoundingClientRect()), y0 = e.clientY; let to = i0;
+    const hd = e.target.closest('.rm-grip'); if (!hd || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const li = hd.closest('li'), items = [...ol.querySelectorAll('li[data-move]')], i0 = items.indexOf(li); if (i0 < 0 || items.length < 2) return;
+    e.preventDefault(); e.stopPropagation();
+    const sc = scroller(ol), s0 = sc.scrollTop, rects = items.map(x => x.getBoundingClientRect()), y0 = e.clientY, r0 = rects[i0];
+    const gapDn = i0 < items.length - 1 ? rects[i0 + 1].top - r0.bottom : 0, gapUp = i0 > 0 ? r0.top - rects[i0 - 1].bottom : 0;   // l'espace (avec le trajet) entre deux arrêts
+    let to = i0, cy = y0, raf = 0, live = true;
     try { hd.setPointerCapture(e.pointerId); } catch (x) { /* rien */ }
     ol.classList.add('dragging'); li.classList.add('drag');
-    const move = ev => {
-      const dy = ev.clientY - y0, cy = rects[i0].top + rects[i0].height / 2 + dy; li.style.transform = `translateY(${dy}px)`; to = i0;
-      for (let k = 0; k < i0; k++) if (cy < rects[k].top + rects[k].height / 2) { to = k; break; }
-      for (let k = items.length - 1; k > i0; k--) if (cy > rects[k].top + rects[k].height / 2) { to = k; break; }
-      items.forEach((x, k) => { if (x === li) return; let sh = 0; if (i0 < to && k > i0 && k <= to) sh = rects[k - 1].top - rects[k].top; if (to < i0 && k >= to && k < i0) sh = rects[k + 1].top + rects[k + 1].height - rects[k].top - rects[k].height; x.style.transform = sh ? `translateY(${sh}px)` : ''; });
+    const paint = () => {
+      const dy = cy - y0 + (sc.scrollTop - s0), top = r0.top + dy, bot = r0.bottom + dy; li.style.transform = `translateY(${dy}px)`;
+      to = i0; for (let k = i0 + 1; k < items.length; k++) if (bot > rects[k].top + rects[k].height / 2) to = k;
+      if (to === i0) for (let k = i0 - 1; k >= 0; k--) if (top < rects[k].top + rects[k].height / 2) to = k;
+      items.forEach((x, k) => { if (x === li) return; const sh = i0 < to && k > i0 && k <= to ? -(r0.height + gapDn) : to < i0 && k >= to && k < i0 ? r0.height + gapUp : 0; x.style.transform = sh ? `translateY(${sh}px)` : ''; });
     };
-    const end = () => { hd.removeEventListener('pointermove', move); hd.removeEventListener('pointerup', end); hd.removeEventListener('pointercancel', end); items.forEach(x => { x.style.transform = ''; }); li.classList.remove('drag'); ol.classList.remove('dragging'); if (to !== i0) { const ids = items.map(x => x.dataset.stop); ids.splice(to, 0, ids.splice(i0, 1)[0]); onDrop(ids); } };
+    const tick = () => { raf = 0; if (!live) return; const b = sc === document.scrollingElement || sc === document.documentElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect(), edge = 70;
+      const v = cy < b.top + edge ? -Math.ceil((b.top + edge - cy) / 6) : cy > b.bottom - edge ? Math.ceil((cy - b.bottom + edge) / 6) : 0;
+      if (v) { const before = sc.scrollTop; sc.scrollTop += v; if (sc.scrollTop !== before) paint(); raf = requestAnimationFrame(tick); } };
+    const move = ev => { ev.preventDefault(); cy = ev.clientY; paint(); if (!raf) raf = requestAnimationFrame(tick); };
+    const end = ev => { live = false; if (raf) cancelAnimationFrame(raf); raf = 0; hd.removeEventListener('pointermove', move); hd.removeEventListener('pointerup', end); hd.removeEventListener('pointercancel', end);
+      items.forEach(x => { x.style.transform = ''; }); li.classList.remove('drag'); ol.classList.remove('dragging');
+      if (ev.type === 'pointerup' && to !== i0) { const ids = items.map(x => x.dataset.stop); ids.splice(to, 0, ids.splice(i0, 1)[0]); onDrop(ids); } };
     hd.addEventListener('pointermove', move); hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
   });
 };
 /* la feuille de route : départ, arrêts numérotés dans l'ordre, retour. L'arrêt en cours porte « Y aller » et « Terminer ». */
 const tourCard = (t, c, o) => {
-  o = o || {}; const st = tourState(t), T = toursOf(c.cfg), base = T.base, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null, mt = legsOf(t), drag = !!o.full && st.n - st.d > 1;
+  o = o || {}; const st = tourState(t), T = toursOf(c.cfg), base = T.base, mis = missionOfTour(t, c), cl = mis ? clientOf(c, mis.clientId) : null, mt = legsOf(t), drag = !!o.full && st.n > 1;
   if ((!t.mx || t.mx.v !== 3) && base && navigator.onLine !== false && t.stops.some(s => geoOk(s) || s.place) && !autoMx.has(t.id)) { autoMx.add(t.id); setTimeout(() => reTour(t.id, true), 50); }   // trajets à (re)calculer : le plus court, sauf ordre choisi à la main
   const leg = i => { const l = mt && mt.legs[i]; return l ? h('li', { class: 'rm-leg', 'aria-hidden': 'true' }, h('span'), h('span', null, icon('voiture', 13), `${fmtMin(l.min)} · ${E.nfmt(Math.round(l.km))} km${l.p === 1 ? ` · péage ≈ ${E.eurc(Math.round(l.toll * fuelOf(c.cfg).toll * 100) / 100)}` : ''}`)) : null; };
   const items = [h('li', { class: 'rm-s rm-home' + (st.d ? ' done' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Départ'), h('small', null, base ? base.label : 'Adresse de départ à indiquer')))];
   t.stops.forEach((s, i) => {
     const cur = st.cur === s, city = cityOf(s.place), sub = s.done ? `Fait${s.doneAt ? ' à ' + s.doneAt.replace(':', ' h ') : ''}` : [s.spot && s.place ? s.place : (s.spot ? '' : city), s.place && !geoOk(s) ? 'adresse à vérifier' : '', !s.place ? 'adresse à ajouter' : ''].filter(Boolean).join(' · ');
     items.push(leg(i));
-    items.push(h('li', { class: 'rm-s' + (s.done ? ' done' : '') + (cur ? ' cur' : ''), 'data-stop': s.id, 'data-move': drag && !s.done ? '1' : null },
+    items.push(h('li', { class: 'rm-s' + (s.done ? ' done' : '') + (cur ? ' cur' : ''), 'data-stop': s.id, 'data-move': drag ? '1' : null },
       s.done ? h('button', { type: 'button', class: 'rm-b', 'aria-label': `${stopName(s)} fait. Rouvrir`, onclick: () => reopenStop(t, s) }, icon('check', 15)) : h('span', { class: 'rm-b' }, String(i + 1)),
       h('span', { class: 'rm-t' }, h('b', null, stopName(s)), sub ? h('small', { class: s.place && !geoOk(s) && !s.done ? 'gold' : null }, sub) : null,
         s.todo && !s.done ? h('p', { class: 'rm-do' + (cur || o.full ? '' : ' one') }, s.todo) : null,
         cur ? h('span', { class: 'rm-a' }, s.place ? navLink(s, c.set) : null, h('button', { type: 'button', class: 'btn sm primary', 'data-finish-stop': s.id, onclick: () => finishStop(t, s) }, icon('check', 16), 'Terminer')) : null),
-      drag && !s.done ? h('span', { class: 'rm-grip', role: 'button', 'aria-label': `Déplacer ${stopName(s)}`, title: 'Glisser pour changer l’ordre' }, icon('grip', 18)) : null));
+      drag ? h('span', { class: 'rm-grip', role: 'button', 'aria-label': `Déplacer ${stopName(s)}`, title: 'Glisser pour changer l’ordre' }, icon('grip', 18)) : null));
   });
   if (t.back !== false) { items.push(leg(t.stops.length)); items.push(h('li', { class: 'rm-s rm-home' + (st.over ? ' cur' : '') }, h('span', { class: 'rm-b' }, icon('maison', 15)), h('span', { class: 'rm-t' }, h('b', null, 'Retour'), h('small', null, base ? base.label : ''),
     st.over && base ? h('span', { class: 'rm-a' }, navLink({ place: base.label, geo: base.geo }, c.set), mis && canFinish(mis, c.today) && !mis.free ? h('button', { type: 'button', class: 'btn sm primary', onclick: () => closeMission(mis.id) }, icon('check', 16), 'Terminer la mission') : null) : null))); }
